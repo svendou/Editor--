@@ -6,22 +6,36 @@ import { json } from '@codemirror/lang-json'
 import { markdown } from '@codemirror/lang-markdown'
 import { python } from '@codemirror/lang-python'
 import { rust } from '@codemirror/lang-rust'
+import {
+  cppLanguage,
+  goLanguage,
+  javaLanguage,
+  shellLanguage,
+  sqlLanguage,
+  swiftLanguage,
+  tomlLanguage,
+  yamlLanguage,
+} from './streamLanguages'
 
 export const SUPPORTED_LANGUAGES = [
   'Plain Text',
+  'YAML',
+  'JSON',
+  'Markdown',
+  'Shell',
+  'TOML / INI',
   'TypeScript',
   'JavaScript',
   'Python',
   'Rust',
-  'JSON',
-  'Markdown',
+  'Go',
+  'Java',
+  'C / C++',
+  'Swift',
   'HTML',
-  'CSS',
-  'YAML',
-  'Shell',
-  'SQL',
   'XML',
-  'TOML',
+  'CSS',
+  'SQL',
 ] as const
 
 const EXACT_FILENAMES: Record<string, string> = {
@@ -31,8 +45,10 @@ const EXACT_FILENAMES: Record<string, string> = {
   '.zshrc': 'Shell',
   '.profile': 'Shell',
   '.env': 'Shell',
-  'cargo.toml': 'TOML',
-  'pyproject.toml': 'TOML',
+  '.env.local': 'Shell',
+  '.env.production': 'Shell',
+  'cargo.toml': 'TOML / INI',
+  'pyproject.toml': 'TOML / INI',
   'package.json': 'JSON',
   'tsconfig.json': 'JSON',
   readme: 'Markdown',
@@ -52,6 +68,15 @@ const EXTENSION_MAP: Record<string, string> = {
   pyw: 'Python',
   pyi: 'Python',
   rs: 'Rust',
+  go: 'Go',
+  java: 'Java',
+  c: 'C / C++',
+  h: 'C / C++',
+  cpp: 'C / C++',
+  cc: 'C / C++',
+  cxx: 'C / C++',
+  hpp: 'C / C++',
+  swift: 'Swift',
   json: 'JSON',
   jsonc: 'JSON',
   md: 'Markdown',
@@ -73,21 +98,25 @@ const EXTENSION_MAP: Record<string, string> = {
   bash: 'Shell',
   zsh: 'Shell',
   fish: 'Shell',
+  env: 'Shell',
   sql: 'SQL',
-  toml: 'TOML',
-  ini: 'TOML',
-  conf: 'TOML',
+  toml: 'TOML / INI',
+  ini: 'TOML / INI',
+  conf: 'TOML / INI',
+  cfg: 'TOML / INI',
+  properties: 'TOML / INI',
 }
 
 export function detectLanguage(name: string, content: string): string {
   const baseName = name.split(/[\\/]/).pop()?.toLowerCase() ?? ''
 
-  // 1. Exact filename match
   if (EXACT_FILENAMES[baseName]) {
     return EXACT_FILENAMES[baseName]
   }
+  if (baseName.startsWith('.env.')) {
+    return 'Shell'
+  }
 
-  // 2. File extension match
   const dotIdx = baseName.lastIndexOf('.')
   if (dotIdx > 0 && dotIdx < baseName.length - 1) {
     const ext = baseName.slice(dotIdx + 1)
@@ -102,7 +131,6 @@ export function detectLanguage(name: string, content: string): string {
     return 'Plain Text'
   }
 
-  // 3. First-line Shebang / Declaration match
   const firstLine = trimmed.split(/\r?\n/, 1)[0] ?? ''
   if (/^#!.*\bpython[23]?\b/i.test(firstLine)) return 'Python'
   if (/^#!.*\b(bash|sh|zsh|fish)\b/i.test(firstLine)) return 'Shell'
@@ -110,13 +138,12 @@ export function detectLanguage(name: string, content: string): string {
   if (/^<!doctype\s+html/i.test(firstLine)) return 'HTML'
   if (/^<\?xml\b/i.test(firstLine)) return 'XML'
 
-  // 4. Strong structure & content heuristic detection
   if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
     try {
       JSON.parse(trimmed)
       return 'JSON'
     } catch {
-      // Not strict JSON; continue heuristic scoring
+      // Continue heuristic scoring
     }
   }
 
@@ -132,11 +159,16 @@ export function detectLanguage(name: string, content: string): string {
     Python: 0,
     TypeScript: 0,
     JavaScript: 0,
+    Go: 0,
+    Java: 0,
+    'C / C++': 0,
+    Swift: 0,
     CSS: 0,
     Markdown: 0,
     SQL: 0,
     YAML: 0,
     Shell: 0,
+    'TOML / INI': 0,
   }
 
   if (/\bfn\s+\w+\s*\(/.test(sample)) scores.Rust += 4
@@ -144,6 +176,11 @@ export function detectLanguage(name: string, content: string): string {
 
   if (/^\s*def\s+\w+\s*\(.*\)\s*:/m.test(sample)) scores.Python += 4
   if (/^\s*(from\s+\w+\s+import|import\s+\w+|elif\s+.+:|if\s+__name__\s*==)/m.test(sample)) scores.Python += 3
+
+  if (/^\s*package\s+\w+/m.test(sample) && /\bfunc\s+/.test(sample)) scores.Go += 5
+  if (/\bpublic\s+class\s+\w+/.test(sample)) scores.Java += 5
+  if (/^\s*#include\s+[<"]/m.test(sample)) scores['C / C++'] += 5
+  if (/\b(guard\s+let|func\s+\w+.*->)/.test(sample)) scores.Swift += 4
 
   if (/\b(interface|type)\s+[A-Z]\w*\s*(=|\{)/.test(sample)) scores.TypeScript += 4
   if (/:\s*(string|number|boolean|unknown|void|Record<|Promise<)/.test(sample)) scores.TypeScript += 3
@@ -164,8 +201,10 @@ export function detectLanguage(name: string, content: string): string {
     scores.SQL += 4
   }
 
-  if (/^[\w-]+:\s+\S+/m.test(sample) && !/[{};]/.test(sample)) scores.YAML += 3
-  if (/^\s*-\s+[\w-]+:/m.test(sample)) scores.YAML += 2
+  if (/^[\w.-]+:\s+\S+/m.test(sample) && !/[{};]/.test(sample)) scores.YAML += 3
+  if (/^\s*-\s+[\w.-]+:/m.test(sample) || /^---\s*$/m.test(sample)) scores.YAML += 2
+
+  if (/^\[[\w.-]+\]\s*$/m.test(sample) && /^[\w.-]+\s*=\s*.+$/m.test(sample)) scores['TOML / INI'] += 4
 
   if (/^\s*(export\s+\w+=|echo\s+|if\s+\[\s+.*;\s*then|set\s+-[euo])/m.test(sample)) scores.Shell += 3
 
@@ -199,6 +238,22 @@ export function getLanguageExtension(language: string): Extension {
     case 'HTML':
     case 'XML':
       return html()
+    case 'YAML':
+      return yamlLanguage
+    case 'Shell':
+      return shellLanguage
+    case 'TOML / INI':
+      return tomlLanguage
+    case 'SQL':
+      return sqlLanguage
+    case 'Go':
+      return goLanguage
+    case 'Java':
+      return javaLanguage
+    case 'C / C++':
+      return cppLanguage
+    case 'Swift':
+      return swiftLanguage
     default:
       return []
   }
