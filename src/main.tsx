@@ -16,6 +16,7 @@ import {
 import { CodeEditor, type CursorInfo } from './components/CodeEditor'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
 import {
+  getStartupFiles,
   isMacOS,
   isTauri,
   openExternalUrl,
@@ -27,7 +28,7 @@ import {
 } from './lib/tauri'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.1.12'
+const APP_VERSION = '0.1.13'
 const SESSION_KEY = 'notepad-session-v3'
 
 type Tab = {
@@ -214,6 +215,17 @@ function App() {
     },
     [notify]
   )
+
+  // Open files passed via CLI / Right-click / Open With on startup
+  useEffect(() => {
+    void getStartupFiles().then((paths) => {
+      for (const path of paths) {
+        void openFileByPath(path)
+          .then((opened) => openOpenedFile(opened))
+          .catch(() => {})
+      }
+    })
+  }, [openOpenedFile])
 
   // Native drag-and-drop bridge from Rust
   useEffect(() => {

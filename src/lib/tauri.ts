@@ -99,3 +99,8 @@ export async function setWindowTitle(title: string): Promise<void> {
     }
   }
 }
+
+export async function getStartupFiles(): Promise<string[]> {
+  if (!isTauri()) return []
+  return tauriInvoke<string[]>("get_startup_files")
+}

@@ -2,8 +2,11 @@
 
 use serde::Serialize;
 use std::path::Path;
+use std::sync::Mutex;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
+
+struct PendingFiles(Mutex<Vec<String>>);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,6 +72,25 @@ fn write_file_internal(path: &Path, content: &str, encoding: &str) -> Result<(),
     }
     data.extend_from_slice(content.as_bytes());
     std::fs::write(path, data).map_err(|e| format!("Failed to write file: {e}"))
+}
+
+fn dispatch_open_path(app: &tauri::AppHandle, path_str: &str) {
+    if let Some(webview) = app.get_webview_window("main") {
+        if let Ok(json_path) = serde_json::to_string(path_str) {
+            let js = format!(
+                "window.__NOTEPAD_OPEN_PATH__ && window.__NOTEPAD_OPEN_PATH__({json_path});"
+            );
+            let _ = webview.eval(&js);
+        }
+    }
+}
+
+#[tauri::command]
+fn get_startup_files(state: tauri::State<'_, PendingFiles>) -> Vec<String> {
+    match state.0.lock() {
+        Ok(mut files) => std::mem::take(&mut *files),
+        Err(_) => Vec::new(),
+    }
 }
 
 #[tauri::command]
@@ -153,27 +175,37 @@ fn set_window_title(window: tauri::WebviewWindow, title: String) -> Result<(), S
 }
 
 fn main() {
-    tauri::Builder::default()
+    let initial_files: Vec<String> = std::env::args()
+        .skip(1)
+        .filter_map(|arg| {
+            let p = Path::new(&arg);
+            if p.is_file() {
+                Some(
+                    p.canonicalize()
+                        .unwrap_or_else(|_| p.to_path_buf())
+                        .to_string_lossy()
+                        .to_string(),
+                )
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    let app = tauri::Builder::default()
+        .manage(PendingFiles(Mutex::new(initial_files)))
         .plugin(tauri_plugin_dialog::init())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
-                if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
-                    for path in paths {
-                        if path.is_file() {
-                            if let Ok(json_path) =
-                                serde_json::to_string(&path.to_string_lossy().to_string())
-                            {
-                                let js = format!(
-                                    "window.__NOTEPAD_OPEN_PATH__ && window.__NOTEPAD_OPEN_PATH__({json_path});"
-                                );
-                                let _ = webview.eval(&js);
-                            }
-                        }
+                for path in paths {
+                    if path.is_file() {
+                        dispatch_open_path(window.app_handle(), &path.to_string_lossy());
                     }
                 }
             }
         })
         .invoke_handler(tauri::generate_handler![
+            get_startup_files,
             pick_and_open_file,
             open_file_by_path,
             save_file,
@@ -181,6 +213,25 @@ fn main() {
             open_external_url,
             set_window_title,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running NotePad");
+        .build(tauri::generate_context!())
+        .expect("error while building NotePad");
+
+    app.run(|_app_handle, _event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = _event {
+            for url in urls {
+                if let Ok(path) = url.to_file_path() {
+                    if path.is_file() {
+                        let path_str = path.to_string_lossy().to_string();
+                        if let Some(state) = _app_handle.try_state::<PendingFiles>() {
+                            if let Ok(mut pending) = state.0.lock() {
+                                pending.push(path_str.clone());
+                            }
+                        }
+                        dispatch_open_path(_app_handle, &path_str);
+                    }
+                }
+            }
+        }
+    });
 }
