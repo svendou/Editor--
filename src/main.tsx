@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { CodeEditor, type CursorInfo } from './components/CodeEditor'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
+import { I18N, type Locale } from './lib/i18n'
 import { renderMarkdown } from './lib/renderMarkdown'
 import {
   closeWindow,
@@ -35,8 +36,9 @@ import {
 } from './lib/tauri'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.1.18'
+const APP_VERSION = '0.1.19'
 const SESSION_KEY = 'notepad-session-v3'
+const LOCALE_KEY = 'notepad-locale'
 
 type Tab = {
   id: string
@@ -50,10 +52,10 @@ type Tab = {
   lineEnding: 'LF' | 'CRLF' | 'CR'
 }
 
-function makeEmptyTab(index = 1): Tab {
+function makeEmptyTab(index: number, prefix: string): Tab {
   return {
     id: crypto.randomUUID(),
-    name: `Untitled-${index}`,
+    name: `${prefix}-${index}`,
     content: '',
     dirty: false,
     language: 'Plain Text',
@@ -94,6 +96,12 @@ function findMatches(
 }
 
 function App() {
+  const [locale, setLocale] = useState<Locale>(() => {
+    const saved = localStorage.getItem(LOCALE_KEY)
+    return saved === 'en' ? 'en' : 'zh'
+  })
+  const t = I18N[locale]
+
   const [tabs, setTabs] = useState<Tab[]>(() => {
     try {
       const saved = localStorage.getItem(SESSION_KEY)
@@ -104,7 +112,7 @@ function App() {
     } catch {
       // Ignore invalid persisted session
     }
-    return [makeEmptyTab(1)]
+    return [makeEmptyTab(1, I18N.zh.untitled)]
   })
   const [active, setActive] = useState<string>(() => tabs[0]?.id ?? '')
   const [dark, setDark] = useState(true)
@@ -113,7 +121,12 @@ function App() {
   const [showTools, setShowTools] = useState(false)
   const [showPreview, setShowPreview] = useState(false)
   const [showLangMenu, setShowLangMenu] = useState(false)
-  const [updateInfo, setUpdateInfo] = useState<{ tag: string; url: string; assetUrl?: string; assetName?: string } | null>(null)
+  const [updateInfo, setUpdateInfo] = useState<{
+    tag: string
+    url: string
+    assetUrl?: string
+    assetName?: string
+  } | null>(null)
   const [updating, setUpdating] = useState(false)
   const [findText, setFindText] = useState('')
   const [replaceText, setReplaceText] = useState('')
@@ -129,13 +142,17 @@ function App() {
   const toastTimer = useRef<number | null>(null)
 
   const mac = useMemo(() => isMacOS(), [])
-  const current = useMemo(() => tabs.find((t) => t.id === active) ?? tabs[0], [tabs, active])
+  const current = useMemo(() => tabs.find((tab) => tab.id === active) ?? tabs[0], [tabs, active])
 
   const notify = useCallback((msg: string) => {
     setToast(msg)
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(''), 3200)
   }, [])
+
+  useEffect(() => {
+    localStorage.setItem(LOCALE_KEY, locale)
+  }, [locale])
 
   useEffect(() => {
     try {
@@ -166,41 +183,41 @@ function App() {
 
   const updateCurrent = useCallback(
     (patch: Partial<Tab>) => {
-      setTabs((prev) => prev.map((t) => (t.id === current.id ? { ...t, ...patch } : t)))
+      setTabs((prev) => prev.map((tab) => (tab.id === current.id ? { ...tab, ...patch } : tab)))
     },
     [current.id]
   )
 
   const createTab = useCallback(() => {
-    const nextTab = makeEmptyTab(tabs.length + 1)
+    const nextTab = makeEmptyTab(tabs.length + 1, t.untitled)
     setTabs((prev) => [...prev, nextTab])
     setActive(nextTab.id)
-  }, [tabs.length])
+  }, [t.untitled, tabs.length])
 
   const closeTab = useCallback(
     (id: string) => {
       setTabs((prev) => {
-        const next = prev.filter((t) => t.id !== id)
+        const next = prev.filter((tab) => tab.id !== id)
         if (next.length === 0) {
-          const fresh = makeEmptyTab(1)
+          const fresh = makeEmptyTab(1, t.untitled)
           setActive(fresh.id)
           return [fresh]
         }
         if (id === active) {
-          const closedIdx = prev.findIndex((t) => t.id === id)
+          const closedIdx = prev.findIndex((tab) => tab.id === id)
           const target = next[Math.min(closedIdx, next.length - 1)]
           setActive(target.id)
         }
         return next
       })
     },
-    [active]
+    [active, t.untitled]
   )
 
   const openOpenedFile = useCallback(
     (opened: { path: string; name: string; content: string; encoding: string; lineEnding: string }) => {
       setTabs((prev) => {
-        const existing = prev.find((t) => t.path && t.path === opened.path)
+        const existing = prev.find((tab) => tab.path && tab.path === opened.path)
         if (existing) {
           setActive(existing.id)
           return prev
@@ -218,7 +235,6 @@ function App() {
           encoding: opened.encoding || 'UTF-8',
           lineEnding,
         }
-        // Replace single untouched empty Untitled tab for clean Sublime/Notepad++ behavior
         if (prev.length === 1 && !prev[0].path && !prev[0].dirty && prev[0].content === '') {
           setActive(id)
           return [newTab]
@@ -226,12 +242,11 @@ function App() {
         setActive(id)
         return [...prev, newTab]
       })
-      notify(`Opened ${opened.name}`)
+      notify(t.opened(opened.name))
     },
-    [notify]
+    [notify, t]
   )
 
-  // Open files passed via CLI / Right-click / Open With on startup
   useEffect(() => {
     void getStartupFiles().then((paths) => {
       for (const path of paths) {
@@ -242,17 +257,16 @@ function App() {
     })
   }, [openOpenedFile])
 
-  // Native drag-and-drop bridge from Rust
   useEffect(() => {
     window.__NOTEPAD_OPEN_PATH__ = (path: string) => {
       void openFileByPath(path)
         .then((opened) => openOpenedFile(opened))
-        .catch((err) => notify(`Open failed: ${err instanceof Error ? err.message : String(err)}`))
+        .catch((err) => notify(t.openFailed(err instanceof Error ? err.message : String(err))))
     }
     return () => {
       delete window.__NOTEPAD_OPEN_PATH__
     }
-  }, [notify, openOpenedFile])
+  }, [notify, openOpenedFile, t])
 
   const handleOpenFile = useCallback(async () => {
     try {
@@ -260,9 +274,9 @@ function App() {
       if (!opened) return
       openOpenedFile(opened)
     } catch (err) {
-      notify(`Open failed: ${err instanceof Error ? err.message : String(err)}`)
+      notify(t.openFailed(err instanceof Error ? err.message : String(err)))
     }
-  }, [notify, openOpenedFile])
+  }, [notify, openOpenedFile, t])
 
   const handleSaveAs = useCallback(async () => {
     setShowTools(false)
@@ -278,18 +292,18 @@ function App() {
         dirty: false,
         language: nextLang,
       })
-      notify(`Saved ${saved.name}`)
+      notify(t.saved(saved.name))
     } catch (err) {
-      notify(`Save failed: ${err instanceof Error ? err.message : String(err)}`)
+      notify(t.saveFailed(err instanceof Error ? err.message : String(err)))
     }
-  }, [current, notify, updateCurrent])
+  }, [current, notify, t, updateCurrent])
 
   const handleSave = useCallback(async () => {
     try {
       if (current.path && isTauri()) {
         await saveFile(current.path, current.content, current.encoding)
         updateCurrent({ dirty: false })
-        notify(`Saved ${current.name}`)
+        notify(t.saved(current.name))
         return
       }
       if (isTauri()) {
@@ -297,11 +311,11 @@ function App() {
         return
       }
       updateCurrent({ dirty: false })
-      notify('Saved to session')
+      notify(t.savedSession)
     } catch (err) {
-      notify(`Save failed: ${err instanceof Error ? err.message : String(err)}`)
+      notify(t.saveFailed(err instanceof Error ? err.message : String(err)))
     }
-  }, [current, handleSaveAs, notify, updateCurrent])
+  }, [current, handleSaveAs, notify, t, updateCurrent])
 
   const fetchLatestRelease = useCallback(async () => {
     const res = await fetch('https://api.github.com/repos/svendou/NotepadForMac/releases/latest')
@@ -328,7 +342,6 @@ function App() {
     }
   }, [mac])
 
-  // Silent background check for updates on launch
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void fetchLatestRelease()
@@ -344,12 +357,12 @@ function App() {
     if (!updateInfo || updating) return
     if (isTauri() && updateInfo.assetUrl && updateInfo.assetName) {
       setUpdating(true)
-      notify(`Downloading ${updateInfo.tag}…`)
+      notify(t.downloading(updateInfo.tag))
       try {
         const msg = await downloadAndInstallUpdate(updateInfo.assetUrl, updateInfo.assetName)
         notify(msg)
       } catch (err) {
-        notify(`Update failed: ${err instanceof Error ? err.message : String(err)}`)
+        notify(t.updateFailed(err instanceof Error ? err.message : String(err)))
         await openExternalUrl(updateInfo.url)
       } finally {
         setUpdating(false)
@@ -357,25 +370,24 @@ function App() {
       return
     }
     await openExternalUrl(updateInfo.url)
-  }, [notify, updateInfo, updating])
+  }, [notify, t, updateInfo, updating])
 
   const handleCheckUpdates = useCallback(async () => {
     setShowTools(false)
-    notify('Checking updates…')
+    notify(t.checkingUpdates)
     try {
       const info = await fetchLatestRelease()
       if (info) {
         setUpdateInfo(info)
-        notify(`Update available: ${info.tag} — click bottom bar to install`)
+        notify(t.updateAvailable(info.tag))
       } else {
-        notify(`Up to date (v${APP_VERSION})`)
+        notify(t.upToDate(APP_VERSION))
       }
     } catch {
-      notify('Update check unavailable')
+      notify(t.updateUnavailable)
     }
-  }, [fetchLatestRelease, notify])
+  }, [fetchLatestRelease, notify, t])
 
-  // Notepad++ everyday text tools
   const runTool = useCallback(
     (action: 'formatJson' | 'minifyJson' | 'sort' | 'dedupe' | 'removeEmpty' | 'trim' | 'upper' | 'lower') => {
       setShowTools(false)
@@ -388,49 +400,49 @@ function App() {
           case 'formatJson':
             next = JSON.stringify(JSON.parse(current.content), null, 2)
             updateCurrent({ content: next, dirty: true, language: 'JSON' })
-            notify('Formatted JSON')
+            notify(t.formattedJson)
             return
           case 'minifyJson':
             next = JSON.stringify(JSON.parse(current.content))
             updateCurrent({ content: next, dirty: true, language: 'JSON' })
-            notify('Minified JSON')
+            notify(t.minifiedJson)
             return
           case 'sort':
             next = [...lines].sort((a, b) => a.localeCompare(b)).join(eol)
-            msg = 'Sorted lines A → Z'
+            msg = t.sortedLines
             break
           case 'dedupe': {
             const unique = Array.from(new Set(lines))
             next = unique.join(eol)
-            msg = `Removed ${lines.length - unique.length} duplicate line(s)`
+            msg = t.removedDupes(lines.length - unique.length)
             break
           }
           case 'removeEmpty': {
             const kept = lines.filter((l) => l.trim().length > 0)
             next = kept.join(eol)
-            msg = `Removed ${lines.length - kept.length} empty line(s)`
+            msg = t.removedEmpty(lines.length - kept.length)
             break
           }
           case 'trim':
             next = lines.map((l) => l.replace(/[ \t]+$/, '')).join(eol)
-            msg = 'Trimmed trailing spaces'
+            msg = t.trimmed
             break
           case 'upper':
             next = current.content.toUpperCase()
-            msg = 'Converted to UPPERCASE'
+            msg = t.toUpper
             break
           case 'lower':
             next = current.content.toLowerCase()
-            msg = 'Converted to lowercase'
+            msg = t.toLower
             break
         }
         updateCurrent({ content: next, dirty: true })
         notify(msg)
       } catch {
-        notify('Invalid JSON content')
+        notify(t.invalidJson)
       }
     },
-    [current.content, current.lineEnding, notify, updateCurrent]
+    [current.content, current.lineEnding, notify, t, updateCurrent]
   )
 
   const matches = useMemo(
@@ -458,8 +470,8 @@ function App() {
     const nextContent =
       current.content.slice(0, target.from) + replaceText + current.content.slice(target.to)
     updateCurrent({ content: nextContent, dirty: true })
-    notify('Replaced 1 match')
-  }, [current.content, matchIdx, matches, notify, replaceText, updateCurrent])
+    notify(t.replacedOne)
+  }, [current.content, matchIdx, matches, notify, replaceText, t, updateCurrent])
 
   const replaceAll = useCallback(() => {
     if (!findText || matches.length === 0) return
@@ -468,18 +480,18 @@ function App() {
       const regex = new RegExp(useRegex ? findText : escapeRegExp(findText), flags)
       const nextContent = current.content.replace(regex, replaceText)
       updateCurrent({ content: nextContent, dirty: true })
-      notify(`Replaced ${matches.length} match(es)`)
+      notify(t.replacedMany(matches.length))
     } catch {
-      notify('Invalid regular expression')
+      notify(t.invalidRegex)
     }
-  }, [current.content, findText, matchCase, matches.length, notify, replaceText, updateCurrent, useRegex])
+  }, [current.content, findText, matchCase, matches.length, notify, replaceText, t, updateCurrent, useRegex])
 
   const toggleLineEnding = useCallback(() => {
     const nextEnding: 'LF' | 'CRLF' = current.lineEnding === 'LF' ? 'CRLF' : 'LF'
     const normalized = current.content.replace(/\r\n|\r|\n/g, nextEnding === 'CRLF' ? '\r\n' : '\n')
     updateCurrent({ content: normalized, lineEnding: nextEnding, dirty: true })
-    notify(`Line endings: ${nextEnding}`)
-  }, [current.content, current.lineEnding, notify, updateCurrent])
+    notify(t.eolChanged(nextEnding))
+  }, [current.content, current.lineEnding, notify, t, updateCurrent])
 
   const handleEditorChange = useCallback(
     (nextContent: string) => {
@@ -526,7 +538,7 @@ function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [closeTab, createTab, current.id, handleOpenFile, handleSave, handleSaveAs, mac, showFind, showTools])
+  }, [closeTab, createTab, current.id, handleOpenFile, handleSave, handleSaveAs, mac, showFind, showLangMenu, showTools])
 
   const lineCount = useMemo(() => (current.content.match(/\n/g) || []).length + 1, [current.content])
   const isMarkdown = current.language === 'Markdown'
@@ -534,10 +546,10 @@ function App() {
     () => (isMarkdown && showPreview ? renderMarkdown(current.content) : ''),
     [current.content, isMarkdown, showPreview]
   )
+  const displayLang = (lang: string) => (lang === 'Plain Text' ? t.plainText : lang)
 
   return (
     <div className={dark ? 'app dark' : 'app'}>
-      {/* Single sleek Liquid Glass tab strip */}
       <header
         className="tabstrip"
         onMouseDown={(e) => {
@@ -565,41 +577,41 @@ function App() {
             if (e.target === e.currentTarget) createTab()
           }}
         >
-          {tabs.map((t) => (
+          {tabs.map((tab) => (
             <div
-              key={t.id}
+              key={tab.id}
               role="tab"
               tabIndex={0}
-              aria-selected={t.id === current.id}
-              className={'tab ' + (t.id === current.id ? 'active' : '')}
-              onClick={() => setActive(t.id)}
+              aria-selected={tab.id === current.id}
+              className={'tab ' + (tab.id === current.id ? 'active' : '')}
+              onClick={() => setActive(tab.id)}
               onMouseDown={(e) => {
                 if (e.button === 1) {
                   e.preventDefault()
-                  closeTab(t.id)
+                  closeTab(tab.id)
                 }
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') setActive(t.id)
+                if (e.key === 'Enter' || e.key === ' ') setActive(tab.id)
               }}
-              title={t.path || t.name}
+              title={tab.path || tab.name}
             >
-              <span className="tab-name">{t.name}</span>
-              {t.dirty && <span className="dirty-dot" />}
+              <span className="tab-name">{tab.name}</span>
+              {tab.dirty && <span className="dirty-dot" />}
               <button
                 type="button"
                 className="tab-close"
-                title="Close"
+                title={t.close}
                 onClick={(e) => {
                   e.stopPropagation()
-                  closeTab(t.id)
+                  closeTab(tab.id)
                 }}
               >
                 <X size={12} />
               </button>
             </div>
           ))}
-          <button className="icon-btn new-tab" title={`New Tab (${mac ? '⌘N' : 'Ctrl+N'})`} onClick={createTab}>
+          <button className="icon-btn new-tab" title={`${t.newTab} (${mac ? '⌘N' : 'Ctrl+N'})`} onClick={createTab}>
             <Plus size={14} />
           </button>
         </div>
@@ -608,7 +620,7 @@ function App() {
           {isMarkdown && (
             <button
               className={'icon-btn ' + (showPreview ? 'on' : '')}
-              title={`Markdown Preview (${mac ? '⇧⌘V' : 'Ctrl+Shift+V'})`}
+              title={`${t.mdPreview} (${mac ? '⇧⌘V' : 'Ctrl+Shift+V'})`}
               onClick={() => setShowPreview((v) => !v)}
             >
               <Eye size={15} />
@@ -616,7 +628,7 @@ function App() {
           )}
           <button
             className={'icon-btn ' + (showFind ? 'on' : '')}
-            title={`Find & Replace (${mac ? '⌘F' : 'Ctrl+F'})`}
+            title={`${t.findReplace} (${mac ? '⌘F' : 'Ctrl+F'})`}
             onClick={() => {
               setShowFind((v) => !v)
               setTimeout(() => findInputRef.current?.focus(), 0)
@@ -628,7 +640,7 @@ function App() {
           <div className="tools-wrap" ref={toolsRef}>
             <button
               className={'icon-btn ' + (showTools ? 'on' : '')}
-              title="Menu"
+              title={t.menu}
               onClick={() => setShowTools((v) => !v)}
             >
               <MoreHorizontal size={16} />
@@ -636,66 +648,69 @@ function App() {
             {showTools && (
               <div className="popover glass-float">
                 <button onClick={() => { setShowTools(false); void handleOpenFile() }}>
-                  <span>Open File…</span><kbd>{mac ? '⌘O' : 'Ctrl+O'}</kbd>
+                  <span>{t.openFile}</span><kbd>{mac ? '⌘O' : 'Ctrl+O'}</kbd>
                 </button>
                 <button onClick={() => { setShowTools(false); void handleSave() }}>
-                  <span>Save</span><kbd>{mac ? '⌘S' : 'Ctrl+S'}</kbd>
+                  <span>{t.save}</span><kbd>{mac ? '⌘S' : 'Ctrl+S'}</kbd>
                 </button>
                 <button onClick={() => void handleSaveAs()}>
-                  <span>Save As…</span><kbd>{mac ? '⇧⌘S' : 'Ctrl+Shift+S'}</kbd>
+                  <span>{t.saveAs}</span><kbd>{mac ? '⇧⌘S' : 'Ctrl+Shift+S'}</kbd>
                 </button>
                 <div className="pop-sep" />
                 {isMarkdown && (
                   <button onClick={() => { setShowPreview((v) => !v); setShowTools(false) }}>
-                    <span>Markdown Preview</span><em>{showPreview ? 'On' : 'Off'}</em>
+                    <span>{t.mdPreview}</span><em>{showPreview ? t.on : t.off}</em>
                   </button>
                 )}
                 <button onClick={() => { setWordWrap((v) => !v); setShowTools(false) }}>
-                  <span>Word Wrap</span><em>{wordWrap ? 'On' : 'Off'}</em>
+                  <span>{t.wordWrap}</span><em>{wordWrap ? t.on : t.off}</em>
                 </button>
                 <button onClick={() => { setDark((v) => !v); setShowTools(false) }}>
-                  <span>Appearance</span><em>{dark ? 'Dark' : 'Light'}</em>
+                  <span>{t.appearance}</span><em>{dark ? t.dark : t.light}</em>
+                </button>
+                <button onClick={() => { setLocale((l) => (l === 'zh' ? 'en' : 'zh')); setShowTools(false) }}>
+                  <span>{t.uiLang}</span><em>{locale === 'zh' ? '中文' : 'English'}</em>
                 </button>
                 <div className="pop-sep" />
-                <button onClick={() => runTool('formatJson')}><span>Format JSON</span></button>
-                <button onClick={() => runTool('minifyJson')}><span>Minify JSON</span></button>
-                <button onClick={() => runTool('sort')}><span>Sort Lines (A → Z)</span></button>
-                <button onClick={() => runTool('dedupe')}><span>Remove Duplicate Lines</span></button>
-                <button onClick={() => runTool('removeEmpty')}><span>Remove Empty Lines</span></button>
-                <button onClick={() => runTool('trim')}><span>Trim Trailing Spaces</span></button>
-                <button onClick={() => runTool('upper')}><span>UPPERCASE</span></button>
-                <button onClick={() => runTool('lower')}><span>lowercase</span></button>
+                <button onClick={() => runTool('formatJson')}><span>{t.formatJson}</span></button>
+                <button onClick={() => runTool('minifyJson')}><span>{t.minifyJson}</span></button>
+                <button onClick={() => runTool('sort')}><span>{t.sortLines}</span></button>
+                <button onClick={() => runTool('dedupe')}><span>{t.dedupeLines}</span></button>
+                <button onClick={() => runTool('removeEmpty')}><span>{t.removeEmpty}</span></button>
+                <button onClick={() => runTool('trim')}><span>{t.trimSpaces}</span></button>
+                <button onClick={() => runTool('upper')}><span>{t.upper}</span></button>
+                <button onClick={() => runTool('lower')}><span>{t.lower}</span></button>
                 <div className="pop-sep" />
                 <button onClick={() => void handleCheckUpdates()}>
-                  <span>Check for Updates</span><em>v{APP_VERSION}</em>
+                  <span>{t.checkUpdates}</span><em>v{APP_VERSION}</em>
                 </button>
               </div>
             )}
           </div>
         </div>
+
         {isTauri() && (
           <div className="win-controls">
-            <button className="win-btn" title="Minimize" onClick={() => void minimizeWindow()}>
+            <button className="win-btn" title={t.minimize} onClick={() => void minimizeWindow()}>
               <Minus size={13} />
             </button>
-            <button className="win-btn" title="Maximize" onClick={() => void toggleMaximizeWindow()}>
+            <button className="win-btn" title={t.maximize} onClick={() => void toggleMaximizeWindow()}>
               <Square size={11} />
             </button>
-            <button className="win-btn close-btn" title="Close" onClick={() => void closeWindow()}>
+            <button className="win-btn close-btn" title={t.close} onClick={() => void closeWindow()}>
               <X size={14} />
             </button>
           </div>
         )}
       </header>
 
-      {/* Full-bleed Editor Canvas with floating Find overlay */}
       <main className="editor-stage">
         {showFind && (
           <div className="find-float glass-float">
             <div className="find-row">
               <input
                 ref={findInputRef}
-                placeholder="Find…"
+                placeholder={t.findPlaceholder}
                 value={findText}
                 onChange={(e) => setFindText(e.target.value)}
                 onKeyDown={(e) => {
@@ -704,14 +719,14 @@ function App() {
               />
               <button
                 className={'mini-toggle ' + (matchCase ? 'on' : '')}
-                title="Match Case"
+                title={t.matchCase}
                 onClick={() => setMatchCase((v) => !v)}
               >
                 Aa
               </button>
               <button
                 className={'mini-toggle ' + (useRegex ? 'on' : '')}
-                title="Regex"
+                title={t.regex}
                 onClick={() => setUseRegex((v) => !v)}
               >
                 .*
@@ -719,27 +734,27 @@ function App() {
               <span className="match-badge">
                 {findText ? (matches.length ? `${(matchIdx % matches.length) + 1}/${matches.length}` : '0/0') : ''}
               </span>
-              <button className="mini-btn" title="Previous" onClick={() => jumpToMatch(-1)}>
+              <button className="mini-btn" title={t.prev} onClick={() => jumpToMatch(-1)}>
                 <ChevronUp size={14} />
               </button>
-              <button className="mini-btn" title="Next" onClick={() => jumpToMatch(1)}>
+              <button className="mini-btn" title={t.next} onClick={() => jumpToMatch(1)}>
                 <ChevronDown size={14} />
               </button>
-              <button className="mini-btn" title="Close (Esc)" onClick={() => setShowFind(false)}>
+              <button className="mini-btn" title={`${t.close} (Esc)`} onClick={() => setShowFind(false)}>
                 <X size={14} />
               </button>
             </div>
             <div className="find-row">
               <input
-                placeholder="Replace…"
+                placeholder={t.replacePlaceholder}
                 value={replaceText}
                 onChange={(e) => setReplaceText(e.target.value)}
               />
               <button className="mini-action" onClick={replaceCurrent}>
-                Replace
+                {t.replace}
               </button>
               <button className="mini-action" onClick={replaceAll}>
-                All
+                {t.replaceAll}
               </button>
             </div>
           </div>
@@ -756,43 +771,36 @@ function App() {
           onCursorChange={setCursor}
         />
         {isMarkdown && showPreview && (
-          <aside
-            className="md-preview"
-            dangerouslySetInnerHTML={{ __html: previewHtml }}
-          />
+          <aside className="md-preview" dangerouslySetInnerHTML={{ __html: previewHtml }} />
         )}
       </main>
 
-      {/* Ultra-slim single-line status bar */}
       <footer className="statusbar">
         <span className="status-path" title={current.path || current.name}>
-          {toast || current.path || 'Ready'}
+          {toast || current.path || t.ready}
         </span>
         <div className="status-meta">
-          <span>
-            Ln {cursor.line}, Col {cursor.col}
-            {cursor.selected > 0 ? ` (${cursor.selected} sel)` : ''}
-          </span>
-          <span>{lineCount} lines</span>
           {updateInfo && (
             <button
               className="update-pill"
               disabled={updating}
-              title={`Click to download and install ${updateInfo.tag}`}
+              title={t.updateAvailable(updateInfo.tag)}
               onClick={() => void handleInstallUpdate()}
             >
               <ArrowUpCircle size={12} />
-              <span>{updating ? 'Updating…' : `Update ${updateInfo.tag}`}</span>
+              <span>{updating ? t.updating : t.updateTo(updateInfo.tag)}</span>
             </button>
           )}
+          <span>{t.lnCol(cursor.line, cursor.col, cursor.selected)}</span>
+          <span>{t.lines(lineCount)}</span>
           <div className="lang-wrap" ref={langMenuRef}>
             <button
               className="status-btn lang-trigger"
-              title="Select Syntax Language"
+              title={t.selectLang}
               onClick={() => setShowLangMenu((v) => !v)}
             >
-              {!current.languageManual && <span className="auto-dot" title="Auto-detected" />}
-              <span>{current.language}</span>
+              {!current.languageManual && <span className="auto-dot" title={t.autoDetected} />}
+              <span>{displayLang(current.language)}</span>
               <ChevronUp size={11} />
             </button>
             {showLangMenu && (
@@ -806,7 +814,7 @@ function App() {
                       setShowLangMenu(false)
                     }}
                   >
-                    <span>{lang}</span>
+                    <span>{displayLang(lang)}</span>
                     {lang === current.language && <Check size={12} />}
                   </button>
                 ))}
@@ -814,7 +822,7 @@ function App() {
             )}
           </div>
           <span>{current.encoding}</span>
-          <button className="status-btn" title="Switch LF / CRLF" onClick={toggleLineEnding}>
+          <button className="status-btn" title={t.switchEol} onClick={toggleLineEnding}>
             {current.lineEnding}
           </button>
         </div>
