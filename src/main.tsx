@@ -38,7 +38,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.1.24'
+const APP_VERSION = '0.1.25'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -155,9 +155,16 @@ function App() {
   const [updateInfo, setUpdateInfo] = useState<{
     tag: string
     url: string
+    body?: string
     assetUrl?: string
     assetName?: string
+    assetSize?: number
   } | null>(null)
+  const [showUpdateModal, setShowUpdateModal] = useState(false)
+  const [updateProgress, setUpdateProgress] = useState<{ downloaded: number; total: number }>({
+    downloaded: 0,
+    total: 0,
+  })
   const [updating, setUpdating] = useState(false)
   const [findText, setFindText] = useState('')
   const [replaceText, setReplaceText] = useState('')
@@ -168,6 +175,7 @@ function App() {
   const [cursor, setCursor] = useState<CursorInfo>({ line: 1, col: 1, selected: 0 })
   const [toast, setToast] = useState('')
   const findInputRef = useRef<HTMLInputElement>(null)
+  const replaceInputRef = useRef<HTMLInputElement>(null)
   const gotoInputRef = useRef<HTMLInputElement>(null)
   const menubarRef = useRef<HTMLDivElement>(null)
   const langMenuRef = useRef<HTMLDivElement>(null)
@@ -344,6 +352,15 @@ function App() {
     }
   }, [notify, openOpenedFile, t])
 
+  useEffect(() => {
+    window.__UPDATE_PROGRESS__ = (downloaded: number, total: number) => {
+      setUpdateProgress({ downloaded, total })
+    }
+    return () => {
+      delete window.__UPDATE_PROGRESS__
+    }
+  }, [])
+
   // Check for external modifications on active file (on window focus + 4s interval)
   useEffect(() => {
     if (!isTauri() || !current.path || !current.mtime) return
@@ -494,7 +511,8 @@ function App() {
     const release = (await res.json()) as {
       tag_name?: string
       html_url?: string
-      assets?: Array<{ name: string; browser_download_url: string }>
+      body?: string
+      assets?: Array<{ name: string; browser_download_url: string; size?: number }>
     }
     const tag = release.tag_name ?? ''
     if (!tag || tag === `v${APP_VERSION}`) return null
@@ -508,8 +526,10 @@ function App() {
     return {
       tag,
       url: release.html_url ?? 'https://github.com/svendou/Editor--/releases/latest',
+      body: release.body ?? '',
       assetUrl: match?.browser_download_url,
       assetName: match?.name,
+      assetSize: match?.size ?? 0,
     }
   }, [mac])
 
@@ -528,13 +548,16 @@ function App() {
     if (!updateInfo || updating) return
     if (isTauri() && updateInfo.assetUrl && updateInfo.assetName) {
       setUpdating(true)
-      notify(t.downloading(updateInfo.tag))
+      setUpdateProgress({ downloaded: 0, total: updateInfo.assetSize ?? 0 })
       try {
-        const msg = await downloadAndInstallUpdate(updateInfo.assetUrl, updateInfo.assetName)
+        const msg = await downloadAndInstallUpdate(
+          updateInfo.assetUrl,
+          updateInfo.assetName,
+          updateInfo.assetSize
+        )
         notify(msg)
       } catch (err) {
         notify(t.updateFailed(err instanceof Error ? err.message : String(err)))
-      } finally {
         setUpdating(false)
       }
       return
@@ -549,7 +572,7 @@ function App() {
       const info = await fetchLatestRelease()
       if (info) {
         setUpdateInfo(info)
-        notify(t.updateAvailable(info.tag))
+        setShowUpdateModal(true)
       } else {
         notify(t.upToDate(APP_VERSION))
       }
@@ -719,62 +742,122 @@ function App() {
     setGotoInput('')
   }, [gotoInput])
 
+  // Global capture-phase shortcuts (Zoom, Notepad++ keys, Tab switching, F3, Ctrl+H, Alt+Z)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = mac ? e.metaKey : e.ctrlKey
-      if (mod && !e.shiftKey && e.key.toLowerCase() === 's') {
+      const k = e.key.toLowerCase()
+
+      if (mod && (e.code === 'Equal' || e.code === 'NumpadAdd' || e.key === '+' || e.key === '=')) {
+        e.preventDefault()
+        e.stopPropagation()
+        setFontSize((s) => Math.min(28, Number((s + 1).toFixed(1))))
+        return
+      }
+      if (mod && (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.key === '-')) {
+        e.preventDefault()
+        e.stopPropagation()
+        setFontSize((s) => Math.max(10, Number((s - 1).toFixed(1))))
+        return
+      }
+      if (mod && (e.code === 'Digit0' || e.code === 'Numpad0')) {
+        e.preventDefault()
+        e.stopPropagation()
+        setFontSize(13.5)
+        return
+      }
+
+      if (e.key === 'F3') {
+        e.preventDefault()
+        if (!showFind) {
+          setShowFind(true)
+          setTimeout(() => findInputRef.current?.focus(), 0)
+        } else {
+          jumpToMatch(e.shiftKey ? -1 : 1)
+        }
+        return
+      }
+
+      if (e.altKey && !mod && k === 'z') {
+        e.preventDefault()
+        setWordWrap((v) => !v)
+        return
+      }
+
+      if (mod && e.key === 'Tab') {
+        e.preventDefault()
+        if (tabs.length > 1) {
+          const curIdx = tabs.findIndex((tb) => tb.id === current.id)
+          const nextIdx = (curIdx + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length
+          setActive(tabs[nextIdx].id)
+        }
+        return
+      }
+
+      if (mod && !e.shiftKey && k === 's') {
         e.preventDefault()
         void handleSave()
-      } else if (mod && e.shiftKey && e.key.toLowerCase() === 's') {
+      } else if (mod && e.shiftKey && k === 's') {
         e.preventDefault()
         void handleSaveAs()
-      } else if (mod && e.key.toLowerCase() === 'o') {
+      } else if (mod && k === 'o') {
         e.preventDefault()
         void handleOpenFile()
-      } else if (mod && (e.key.toLowerCase() === 'n' || e.key.toLowerCase() === 't')) {
+      } else if (mod && (k === 'n' || k === 't')) {
         e.preventDefault()
         createTab()
-      } else if (mod && e.key.toLowerCase() === 'w') {
+      } else if (mod && (k === 'w' || e.key === 'F4')) {
         e.preventDefault()
         requestCloseTab(current.id)
-      } else if (mod && e.key.toLowerCase() === 'g') {
+      } else if (mod && k === 'g') {
         e.preventDefault()
         setShowGoto(true)
         setGotoInput(String(cursor.line))
         setTimeout(() => gotoInputRef.current?.select(), 0)
-      } else if (mod && (e.key === '=' || e.key === '+')) {
-        e.preventDefault()
-        setFontSize((s) => Math.min(28, Number((s + 1).toFixed(1))))
-      } else if (mod && e.key === '-') {
-        e.preventDefault()
-        setFontSize((s) => Math.max(10, Number((s - 1).toFixed(1))))
-      } else if (mod && e.key === '0') {
-        e.preventDefault()
-        setFontSize(13.5)
       } else if (mod && e.key >= '1' && e.key <= '9') {
         const idx = Number(e.key) - 1
         if (idx < tabs.length) {
           e.preventDefault()
           setActive(tabs[idx].id)
         }
-      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'v') {
+      } else if (mod && e.shiftKey && k === 'v') {
         e.preventDefault()
         setMdMode((m) => (m === 'edit' ? 'split' : m === 'split' ? 'preview' : 'edit'))
-      } else if (mod && e.key.toLowerCase() === 'f') {
+      } else if (mod && k === 'f') {
         e.preventDefault()
         setShowFind(true)
         setTimeout(() => findInputRef.current?.focus(), 0)
+      } else if (mod && k === 'h') {
+        e.preventDefault()
+        setShowFind(true)
+        setTimeout(() => replaceInputRef.current?.focus(), 0)
       } else if (e.key === 'Escape') {
         if (showFind) setShowFind(false)
         if (showGoto) setShowGoto(false)
         if (pendingCloseId) setPendingCloseId(null)
+        if (showUpdateModal && !updating) setShowUpdateModal(false)
         if (openMenu) setOpenMenu(null)
         if (showLangMenu) setShowLangMenu(false)
         if (showEncMenu) setShowEncMenu(false)
       }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || (mac && e.metaKey)) {
+        e.preventDefault()
+        setFontSize((s) => {
+          const delta = e.deltaY < 0 ? 1 : -1
+          return Math.max(10, Math.min(28, Number((s + delta).toFixed(1))))
+        })
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('wheel', onWheel)
+    }
   }, [
     createTab,
     current.id,
@@ -782,6 +865,7 @@ function App() {
     handleOpenFile,
     handleSave,
     handleSaveAs,
+    jumpToMatch,
     mac,
     openMenu,
     pendingCloseId,
@@ -790,7 +874,9 @@ function App() {
     showFind,
     showGoto,
     showLangMenu,
+    showUpdateModal,
     tabs,
+    updating,
   ])
 
   const lineCount = useMemo(() => (current.content.match(/\n/g) || []).length + 1, [current.content])
@@ -1117,6 +1203,7 @@ function App() {
             </div>
             <div className="find-row">
               <input
+                ref={replaceInputRef}
                 placeholder={t.replacePlaceholder}
                 value={replaceText}
                 onChange={(e) => setReplaceText(e.target.value)}
@@ -1182,6 +1269,65 @@ function App() {
           </div>
         )}
 
+        {showUpdateModal && updateInfo && (
+          <div className="modal-backdrop" onMouseDown={() => { if (!updating) setShowUpdateModal(false) }}>
+            <div className="modal-card update-modal glass-float" onMouseDown={(e) => e.stopPropagation()}>
+              <div className="modal-title">{t.updateModalTitle}</div>
+              <div className="update-ver-row">
+                <span>{t.updateCurrent}: <b>v{APP_VERSION}</b></span>
+                <span>→</span>
+                <span className="ver-new">{t.updateLatest}: <b>{updateInfo.tag}</b></span>
+              </div>
+              {updateInfo.body && (
+                <div className="update-notes">{updateInfo.body}</div>
+              )}
+              {updating && (
+                <div className="progress-wrap">
+                  <div className="progress-meta">
+                    <span>
+                      {updateProgress.total > 0 && updateProgress.downloaded >= updateProgress.total
+                        ? t.updateInstalling
+                        : t.updateDownloading}
+                    </span>
+                    <span>
+                      {updateProgress.total > 0
+                        ? `${Math.min(100, Math.round((updateProgress.downloaded / updateProgress.total) * 100))}% (${(updateProgress.downloaded / 1048576).toFixed(1)} / ${(updateProgress.total / 1048576).toFixed(1)} MB)`
+                        : `${(updateProgress.downloaded / 1048576).toFixed(1)} MB`}
+                    </span>
+                  </div>
+                  <div className="progress-track">
+                    <div
+                      className="progress-bar"
+                      style={{
+                        width:
+                          updateProgress.total > 0
+                            ? `${Math.min(100, Math.round((updateProgress.downloaded / updateProgress.total) * 100))}%`
+                            : '35%',
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+              <div className="modal-actions">
+                <button
+                  className="mini-action primary"
+                  disabled={updating}
+                  onClick={() => void handleInstallUpdate()}
+                >
+                  {updating ? t.updating : t.updateNow}
+                </button>
+                <button
+                  className="mini-action"
+                  disabled={updating}
+                  onClick={() => setShowUpdateModal(false)}
+                >
+                  {t.cancel}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {showEditorPane && (
           <CodeEditor
             tabId={current.id}
@@ -1214,7 +1360,7 @@ function App() {
               className="update-pill"
               disabled={updating}
               title={t.updateAvailable(updateInfo.tag)}
-              onClick={() => void handleInstallUpdate()}
+              onClick={() => setShowUpdateModal(true)}
             >
               <ArrowUpCircle size={12} />
               <span>{updating ? t.updating : t.updateTo(updateInfo.tag)}</span>

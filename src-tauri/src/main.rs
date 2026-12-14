@@ -327,6 +327,7 @@ async fn download_and_install_update(
     app: tauri::AppHandle,
     url: String,
     file_name: String,
+    total_bytes: Option<u64>,
 ) -> Result<String, String> {
     if !url.starts_with("https://github.com/svendou/Editor--/")
         && !url.starts_with("https://objects.githubusercontent.com/")
@@ -342,25 +343,48 @@ async fn download_and_install_update(
         return Err("Invalid update filename".to_string());
     }
     let dest = std::env::temp_dir().join(&safe_name);
+    let _ = std::fs::remove_file(&dest);
     let dest_str = dest.to_string_lossy().to_string();
+    let total = total_bytes.unwrap_or(0);
 
     #[cfg(target_os = "windows")]
-    let output = std::process::Command::new("curl.exe")
+    let mut child = std::process::Command::new("curl.exe")
         .args(["-fSL", "--ssl-no-revoke", "-o", &dest_str, &url])
-        .output()
+        .spawn()
         .map_err(|e| format!("Download failed: {e}"))?;
 
     #[cfg(not(target_os = "windows"))]
-    let output = std::process::Command::new("curl")
+    let mut child = std::process::Command::new("curl")
         .args(["-fSL", "-o", &dest_str, &url])
-        .output()
+        .spawn()
         .map_err(|e| format!("Download failed: {e}"))?;
 
-    if !output.status.success() {
-        return Err(format!(
-            "Download failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        ));
+    let status = loop {
+        let downloaded = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+        if let Some(webview) = app.get_webview_window("main") {
+            let js = format!(
+                "window.__UPDATE_PROGRESS__ && window.__UPDATE_PROGRESS__({downloaded}, {total});"
+            );
+            let _ = webview.eval(&js);
+        }
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(120)),
+            Err(e) => return Err(format!("Download error: {e}")),
+        }
+    };
+
+    if !status.success() {
+        return Err("Download failed — please check network connection".to_string());
+    }
+
+    let final_size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(total);
+    if let Some(webview) = app.get_webview_window("main") {
+        let js = format!(
+            "window.__UPDATE_PROGRESS__ && window.__UPDATE_PROGRESS__({final_size}, {});",
+            final_size.max(total)
+        );
+        let _ = webview.eval(&js);
     }
 
     #[cfg(target_os = "windows")]
@@ -393,7 +417,6 @@ async fn download_and_install_update(
             .arg(&dest_str)
             .spawn()
             .map_err(|e| format!("Failed to open DMG: {e}"))?;
-        let _ = app;
         return Ok(format!("Downloaded {safe_name} — drag Editor-- to Applications"));
     }
 
@@ -403,7 +426,6 @@ async fn download_and_install_update(
             .args(["+x", &dest_str])
             .status();
         let _ = std::process::Command::new("xdg-open").arg(&dest_str).spawn();
-        let _ = app;
         return Ok(format!("Downloaded update to {dest_str}"));
     }
 }

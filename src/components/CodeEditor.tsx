@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { basicSetup } from 'codemirror'
-import { EditorView, keymap } from '@codemirror/view'
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { EditorView, keymap, type Command } from '@codemirror/view'
+import { Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
-import { indentWithTab } from '@codemirror/commands'
+import { copyLineDown, deleteLine, indentWithTab, moveLineDown, moveLineUp, toggleComment } from '@codemirror/commands'
 import { tags } from '@lezer/highlight'
 import { getLanguageExtension } from '../lib/detectLanguage'
 
@@ -54,6 +54,51 @@ const lightHighlight = HighlightStyle.define([
   { tag: [tags.heading], color: '#1d4ed8', fontWeight: '700' },
   { tag: [tags.meta], color: '#7c3aed', fontWeight: '600' },
   { tag: [tags.special(tags.variableName)], color: '#d97706' },
+])
+
+
+const transformSelectionCase = (toUpper: boolean): Command => (view) => {
+  const changes = view.state.changeByRange((range) => {
+    if (range.empty) return { range }
+    const text = view.state.sliceDoc(range.from, range.to)
+    const next = toUpper ? text.toUpperCase() : text.toLowerCase()
+    return {
+      changes: { from: range.from, to: range.to, insert: next },
+      range: EditorSelection.range(range.from, range.from + next.length),
+    }
+  })
+  view.dispatch(changes)
+  return true
+}
+
+const joinLinesCmd: Command = (view) => {
+  const sel = view.state.selection.main
+  const startLine = view.state.doc.lineAt(sel.from)
+  const endLine = sel.empty
+    ? view.state.doc.line(Math.min(startLine.number + 1, view.state.doc.lines))
+    : view.state.doc.lineAt(sel.to)
+  if (startLine.number === endLine.number) return true
+  const raw = view.state.sliceDoc(startLine.from, endLine.to)
+  const joined = raw.replace(/\r?\n[ \t]*/g, ' ')
+  view.dispatch({
+    changes: { from: startLine.from, to: endLine.to, insert: joined },
+  })
+  return true
+}
+
+const notepadPPKeymap = keymap.of([
+  indentWithTab,
+  { key: 'Mod-d', run: copyLineDown },
+  { key: 'Mod-l', run: deleteLine },
+  { key: 'Mod-Shift-ArrowUp', run: moveLineUp },
+  { key: 'Mod-Shift-ArrowDown', run: moveLineDown },
+  { key: 'Alt-ArrowUp', run: moveLineUp },
+  { key: 'Alt-ArrowDown', run: moveLineDown },
+  { key: 'Mod-q', run: toggleComment },
+  { key: 'Mod-/', run: toggleComment },
+  { key: 'Mod-u', run: transformSelectionCase(false) },
+  { key: 'Mod-Shift-u', run: transformSelectionCase(true) },
+  { key: 'Mod-j', run: joinLinesCmd },
 ])
 
 function createThemeExtension(dark: boolean, fontSize: number): Extension {
@@ -157,7 +202,7 @@ export function CodeEditor({
       doc: value,
       extensions: [
         basicSetup,
-        keymap.of([indentWithTab]),
+        notepadPPKeymap,
         langComp.current.of(getLanguageExtension(language)),
         themeComp.current.of(createThemeExtension(dark, fontSize)),
         wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),

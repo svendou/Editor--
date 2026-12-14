@@ -19,6 +19,7 @@ declare global {
       invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>
     }
     __NOTEPAD_OPEN_PATH__?: (path: string) => void
+    __UPDATE_PROGRESS__?: (downloaded: number, total: number) => void
   }
 }
 
@@ -145,6 +146,14 @@ export async function closeWindow(): Promise<void> {
   if (isTauri()) await tauriInvoke<void>('window_close')
 }
 
-export async function downloadAndInstallUpdate(url: string, fileName: string): Promise<string> {
-  return tauriInvoke<string>('download_and_install_update', { url, fileName })
+export async function downloadAndInstallUpdate(
+  url: string,
+  fileName: string,
+  totalBytes?: number
+): Promise<string> {
+  return tauriInvoke<string>('download_and_install_update', {
+    url,
+    fileName,
+    totalBytes: totalBytes ?? 0,
+  })
 }
