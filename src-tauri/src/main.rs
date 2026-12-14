@@ -255,8 +255,8 @@ async fn download_and_install_update(
                 s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
             })
             .unwrap_or_default();
-        let esc_dest = dest_str.replace(''', "''");
-        let esc_exe = current_exe.replace(''', "''");
+        let esc_dest = dest_str.replace("'", "''");
+        let esc_exe = current_exe.replace("'", "''");
         let ps_cmd = format!(
             "Start-Sleep -Milliseconds 600; $p = Start-Process -FilePath '{esc_dest}' -ArgumentList '/S' -Verb RunAs -PassThru -Wait; if ($p.ExitCode -eq 0 -and (Test-Path '{esc_exe}')) {{ Start-Process -FilePath '{esc_exe}' }}"
         );
