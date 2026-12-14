@@ -16,6 +16,7 @@ declare global {
     __TAURI_INTERNALS__?: {
       invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>
     }
+    __NOTEPAD_OPEN_PATH__?: (path: string) => void
   }
 }
 
@@ -42,9 +43,7 @@ export async function pickAndOpenFile(): Promise<OpenedFile | null> {
   const picker = (window as unknown as {
     showOpenFilePicker?: () => Promise<Array<{ getFile: () => Promise<File> }>>
   }).showOpenFilePicker
-  if (!picker) {
-    return null
-  }
+  if (!picker) return null
   const [handle] = await picker()
   const file = await handle.getFile()
   const content = await file.text()
@@ -55,6 +54,10 @@ export async function pickAndOpenFile(): Promise<OpenedFile | null> {
     encoding: 'UTF-8',
     lineEnding: content.includes('\r\n') ? 'CRLF' : 'LF',
   }
+}
+
+export async function openFileByPath(path: string): Promise<OpenedFile> {
+  return tauriInvoke<OpenedFile>('open_file_by_path', { path })
 }
 
 export async function saveFile(path: string, content: string, encoding: string): Promise<void> {
@@ -84,4 +87,15 @@ export async function openExternalUrl(url: string): Promise<void> {
     return
   }
   window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+export async function setWindowTitle(title: string): Promise<void> {
+  document.title = title
+  if (isTauri()) {
+    try {
+      await tauriInvoke<void>('set_window_title', { title })
+    } catch {
+      // Ignore if unsupported
+    }
+  }
 }

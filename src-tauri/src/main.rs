@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 use std::path::Path;
+use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Serialize)]
@@ -146,15 +147,39 @@ async fn open_external_url(url: String) -> Result<(), String> {
     status.map(|_| ()).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn set_window_title(window: tauri::WebviewWindow, title: String) -> Result<(), String> {
+    window.set_title(&title).map_err(|e| e.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
+                    for path in paths {
+                        if path.is_file() {
+                            if let Ok(json_path) =
+                                serde_json::to_string(&path.to_string_lossy().to_string())
+                            {
+                                let js = format!(
+                                    "window.__NOTEPAD_OPEN_PATH__ && window.__NOTEPAD_OPEN_PATH__({json_path});"
+                                );
+                                let _ = webview.eval(&js);
+                            }
+                        }
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             pick_and_open_file,
             open_file_by_path,
             save_file,
             save_file_as,
             open_external_url,
+            set_window_title,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NotePad");
