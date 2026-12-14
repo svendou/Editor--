@@ -1,31 +1,41 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  ArrowUpCircle,
+  Check,
   ChevronDown,
   ChevronUp,
   Eye,
+  Minus,
   MoreHorizontal,
   Plus,
   Search,
+  Square,
   X,
 } from 'lucide-react'
 import { CodeEditor, type CursorInfo } from './components/CodeEditor'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
 import { renderMarkdown } from './lib/renderMarkdown'
 import {
+  closeWindow,
+  downloadAndInstallUpdate,
   getStartupFiles,
   isMacOS,
   isTauri,
+  isWindows,
+  minimizeWindow,
   openExternalUrl,
   openFileByPath,
   pickAndOpenFile,
   saveFile,
   saveFileAs,
   setWindowTitle,
+  startWindowDragging,
+  toggleMaximizeWindow,
 } from './lib/tauri'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.1.17'
+const APP_VERSION = '0.1.18'
 const SESSION_KEY = 'notepad-session-v3'
 
 type Tab = {
@@ -102,6 +112,9 @@ function App() {
   const [showFind, setShowFind] = useState(false)
   const [showTools, setShowTools] = useState(false)
   const [showPreview, setShowPreview] = useState(false)
+  const [showLangMenu, setShowLangMenu] = useState(false)
+  const [updateInfo, setUpdateInfo] = useState<{ tag: string; url: string; assetUrl?: string; assetName?: string } | null>(null)
+  const [updating, setUpdating] = useState(false)
   const [findText, setFindText] = useState('')
   const [replaceText, setReplaceText] = useState('')
   const [matchCase, setMatchCase] = useState(false)
@@ -112,6 +125,7 @@ function App() {
   const [toast, setToast] = useState('')
   const findInputRef = useRef<HTMLInputElement>(null)
   const toolsRef = useRef<HTMLDivElement>(null)
+  const langMenuRef = useRef<HTMLDivElement>(null)
   const toastTimer = useRef<number | null>(null)
 
   const mac = useMemo(() => isMacOS(), [])
@@ -137,15 +151,18 @@ function App() {
   }, [current.dirty, current.name])
 
   useEffect(() => {
-    if (!showTools) return
+    if (!showTools && !showLangMenu) return
     const onDocClick = (e: MouseEvent) => {
-      if (toolsRef.current && !toolsRef.current.contains(e.target as Node)) {
+      if (showTools && toolsRef.current && !toolsRef.current.contains(e.target as Node)) {
         setShowTools(false)
+      }
+      if (showLangMenu && langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
+        setShowLangMenu(false)
       }
     }
     document.addEventListener('mousedown', onDocClick)
     return () => document.removeEventListener('mousedown', onDocClick)
-  }, [showTools])
+  }, [showTools, showLangMenu])
 
   const updateCurrent = useCallback(
     (patch: Partial<Tab>) => {
@@ -286,24 +303,77 @@ function App() {
     }
   }, [current, handleSaveAs, notify, updateCurrent])
 
+  const fetchLatestRelease = useCallback(async () => {
+    const res = await fetch('https://api.github.com/repos/svendou/NotepadForMac/releases/latest')
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const release = (await res.json()) as {
+      tag_name?: string
+      html_url?: string
+      assets?: Array<{ name: string; browser_download_url: string }>
+    }
+    const tag = release.tag_name ?? ''
+    if (!tag || tag === `v${APP_VERSION}`) return null
+    const assets = release.assets ?? []
+    const win = isWindows()
+    const match = win
+      ? assets.find((a) => a.name.endsWith('-setup.exe')) ?? assets.find((a) => a.name.endsWith('.msi'))
+      : mac
+        ? assets.find((a) => a.name.endsWith('.dmg'))
+        : assets.find((a) => a.name.endsWith('.AppImage'))
+    return {
+      tag,
+      url: release.html_url ?? 'https://github.com/svendou/NotepadForMac/releases/latest',
+      assetUrl: match?.browser_download_url,
+      assetName: match?.name,
+    }
+  }, [mac])
+
+  // Silent background check for updates on launch
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void fetchLatestRelease()
+        .then((info) => {
+          if (info) setUpdateInfo(info)
+        })
+        .catch(() => {})
+    }, 2500)
+    return () => window.clearTimeout(timer)
+  }, [fetchLatestRelease])
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (!updateInfo || updating) return
+    if (isTauri() && updateInfo.assetUrl && updateInfo.assetName) {
+      setUpdating(true)
+      notify(`Downloading ${updateInfo.tag}…`)
+      try {
+        const msg = await downloadAndInstallUpdate(updateInfo.assetUrl, updateInfo.assetName)
+        notify(msg)
+      } catch (err) {
+        notify(`Update failed: ${err instanceof Error ? err.message : String(err)}`)
+        await openExternalUrl(updateInfo.url)
+      } finally {
+        setUpdating(false)
+      }
+      return
+    }
+    await openExternalUrl(updateInfo.url)
+  }, [notify, updateInfo, updating])
+
   const handleCheckUpdates = useCallback(async () => {
     setShowTools(false)
     notify('Checking updates…')
     try {
-      const res = await fetch('https://api.github.com/repos/svendou/NotepadForMac/releases/latest')
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const release = (await res.json()) as { tag_name?: string; html_url?: string }
-      const latestTag = release.tag_name ?? ''
-      if (latestTag && latestTag !== `v${APP_VERSION}`) {
-        notify(`Update available: ${latestTag}`)
-        if (release.html_url) await openExternalUrl(release.html_url)
+      const info = await fetchLatestRelease()
+      if (info) {
+        setUpdateInfo(info)
+        notify(`Update available: ${info.tag} — click bottom bar to install`)
       } else {
         notify(`Up to date (v${APP_VERSION})`)
       }
     } catch {
       notify('Update check unavailable')
     }
-  }, [notify])
+  }, [fetchLatestRelease, notify])
 
   // Notepad++ everyday text tools
   const runTool = useCallback(
@@ -451,6 +521,7 @@ function App() {
       } else if (e.key === 'Escape') {
         if (showFind) setShowFind(false)
         if (showTools) setShowTools(false)
+        if (showLangMenu) setShowLangMenu(false)
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -467,9 +538,29 @@ function App() {
   return (
     <div className={dark ? 'app dark' : 'app'}>
       {/* Single sleek Liquid Glass tab strip */}
-      <header className="tabstrip">
+      <header
+        className="tabstrip"
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget && e.button === 0) void startWindowDragging()
+        }}
+        onDoubleClick={(e) => {
+          if (e.target === e.currentTarget) void toggleMaximizeWindow()
+        }}
+      >
+        <div
+          className="app-mark"
+          title={`NotePad v${APP_VERSION}`}
+          onMouseDown={(e) => {
+            if (e.button === 0) void startWindowDragging()
+          }}
+        >
+          N
+        </div>
         <div
           className="tabs-scroll"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && e.button === 0) void startWindowDragging()
+          }}
           onDoubleClick={(e) => {
             if (e.target === e.currentTarget) createTab()
           }}
@@ -582,6 +673,19 @@ function App() {
             )}
           </div>
         </div>
+        {isTauri() && (
+          <div className="win-controls">
+            <button className="win-btn" title="Minimize" onClick={() => void minimizeWindow()}>
+              <Minus size={13} />
+            </button>
+            <button className="win-btn" title="Maximize" onClick={() => void toggleMaximizeWindow()}>
+              <Square size={11} />
+            </button>
+            <button className="win-btn close-btn" title="Close" onClick={() => void closeWindow()}>
+              <X size={14} />
+            </button>
+          </div>
+        )}
       </header>
 
       {/* Full-bleed Editor Canvas with floating Find overlay */}
@@ -670,24 +774,45 @@ function App() {
             {cursor.selected > 0 ? ` (${cursor.selected} sel)` : ''}
           </span>
           <span>{lineCount} lines</span>
-          <label className="lang-select" title="Syntax Language">
-            {!current.languageManual && <span className="auto-dot" title="Auto-detected" />}
-            <select
-              value={current.language}
-              onChange={(e) =>
-                updateCurrent({
-                  language: e.target.value,
-                  languageManual: true,
-                })
-              }
+          {updateInfo && (
+            <button
+              className="update-pill"
+              disabled={updating}
+              title={`Click to download and install ${updateInfo.tag}`}
+              onClick={() => void handleInstallUpdate()}
             >
-              {SUPPORTED_LANGUAGES.map((lang) => (
-                <option key={lang} value={lang}>
-                  {lang}
-                </option>
-              ))}
-            </select>
-          </label>
+              <ArrowUpCircle size={12} />
+              <span>{updating ? 'Updating…' : `Update ${updateInfo.tag}`}</span>
+            </button>
+          )}
+          <div className="lang-wrap" ref={langMenuRef}>
+            <button
+              className="status-btn lang-trigger"
+              title="Select Syntax Language"
+              onClick={() => setShowLangMenu((v) => !v)}
+            >
+              {!current.languageManual && <span className="auto-dot" title="Auto-detected" />}
+              <span>{current.language}</span>
+              <ChevronUp size={11} />
+            </button>
+            {showLangMenu && (
+              <div className="lang-popover glass-float">
+                {SUPPORTED_LANGUAGES.map((lang) => (
+                  <button
+                    key={lang}
+                    className={lang === current.language ? 'selected' : ''}
+                    onClick={() => {
+                      updateCurrent({ language: lang, languageManual: true })
+                      setShowLangMenu(false)
+                    }}
+                  >
+                    <span>{lang}</span>
+                    {lang === current.language && <Check size={12} />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <span>{current.encoding}</span>
           <button className="status-btn" title="Switch LF / CRLF" onClick={toggleLineEnding}>
             {current.lineEnding}

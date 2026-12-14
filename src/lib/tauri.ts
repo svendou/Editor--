@@ -28,12 +28,21 @@ export function isMacOS(): boolean {
   return typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
 }
 
+export function isWindows(): boolean {
+  return typeof navigator !== 'undefined' && /Win/i.test(navigator.platform || navigator.userAgent)
+}
+
 async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const invoker = window.__TAURI_INTERNALS__?.invoke
   if (!invoker) {
     throw new Error('Tauri runtime not available')
   }
   return invoker<T>(cmd, args)
+}
+
+export async function getStartupFiles(): Promise<string[]> {
+  if (!isTauri()) return []
+  return tauriInvoke<string[]>('get_startup_files')
 }
 
 export async function pickAndOpenFile(): Promise<OpenedFile | null> {
@@ -95,12 +104,34 @@ export async function setWindowTitle(title: string): Promise<void> {
     try {
       await tauriInvoke<void>('set_window_title', { title })
     } catch {
-      // Ignore if unsupported
+      // Ignore
     }
   }
 }
 
-export async function getStartupFiles(): Promise<string[]> {
-  if (!isTauri()) return []
-  return tauriInvoke<string[]>("get_startup_files")
+export async function startWindowDragging(): Promise<void> {
+  if (isTauri()) {
+    try {
+      await tauriInvoke<void>('window_start_dragging')
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+export async function minimizeWindow(): Promise<void> {
+  if (isTauri()) await tauriInvoke<void>('window_minimize')
+}
+
+export async function toggleMaximizeWindow(): Promise<boolean> {
+  if (isTauri()) return tauriInvoke<boolean>('window_toggle_maximize')
+  return false
+}
+
+export async function closeWindow(): Promise<void> {
+  if (isTauri()) await tauriInvoke<void>('window_close')
+}
+
+export async function downloadAndInstallUpdate(url: string, fileName: string): Promise<string> {
+  return tauriInvoke<string>('download_and_install_update', { url, fileName })
 }

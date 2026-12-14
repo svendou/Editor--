@@ -56,8 +56,13 @@ fn read_file_internal(path: &Path) -> Result<OpenedFile, String> {
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "Untitled".to_string());
 
+    let clean_path = {
+        let s = path.to_string_lossy().to_string();
+        s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+    };
+
     Ok(OpenedFile {
-        path: path.to_string_lossy().to_string(),
+        path: clean_path,
         name,
         content: raw_text,
         encoding,
@@ -174,22 +179,123 @@ fn set_window_title(window: tauri::WebviewWindow, title: String) -> Result<(), S
     window.set_title(&title).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn window_start_dragging(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.start_dragging().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn window_minimize(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.minimize().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn window_toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, String> {
+    let maximized = window.is_maximized().map_err(|e| e.to_string())?;
+    if maximized {
+        window.unmaximize().map_err(|e| e.to_string())?;
+        Ok(false)
+    } else {
+        window.maximize().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+fn window_close(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn download_and_install_update(
+    app: tauri::AppHandle,
+    url: String,
+    file_name: String,
+) -> Result<String, String> {
+    if !url.starts_with("https://github.com/svendou/NotepadForMac/")
+        && !url.starts_with("https://objects.githubusercontent.com/")
+    {
+        return Err("Untrusted update URL".to_string());
+    }
+    let safe_name: String = file_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        .collect();
+    if safe_name.is_empty() {
+        return Err("Invalid update filename".to_string());
+    }
+    let dest = std::env::temp_dir().join(&safe_name);
+    let dest_str = dest.to_string_lossy().to_string();
+
+    #[cfg(target_os = "windows")]
+    let curl_bin = "curl.exe";
+    #[cfg(not(target_os = "windows"))]
+    let curl_bin = "curl";
+
+    let output = std::process::Command::new(curl_bin)
+        .args(["-fSL", "-o", &dest_str, &url])
+        .output()
+        .map_err(|e| format!("Download failed: {e}"))?;
+
+    if !output.status.success() {
+        return Err(format!(
+            "Download failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let current_exe = std::env::current_exe()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let script = format!(
+            "\"{}\" /S & timeout /t 2 /nobreak >nul & start \"\" \"{}\"",
+            dest_str, current_exe
+        );
+        std::process::Command::new("cmd")
+            .args(["/C", &script])
+            .spawn()
+            .map_err(|e| format!("Failed to launch installer: {e}"))?;
+        app.exit(0);
+        return Ok("Installing update and restarting…".to_string());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&dest_str)
+            .spawn()
+            .map_err(|e| format!("Failed to open DMG: {e}"))?;
+        let _ = app;
+        return Ok(format!("Downloaded {safe_name} — drag NotePad to Applications"));
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let _ = std::process::Command::new("chmod")
+            .args(["+x", &dest_str])
+            .status();
+        let _ = std::process::Command::new("xdg-open").arg(&dest_str).spawn();
+        let _ = app;
+        return Ok(format!("Downloaded update to {dest_str}"));
+    }
+}
+
 fn main() {
     let initial_files: Vec<String> = std::env::args()
         .skip(1)
         .filter_map(|arg| {
             let p = Path::new(&arg);
             if p.is_file() {
-                Some(
-                    {
-                        let s = p
-                            .canonicalize()
-                            .unwrap_or_else(|_| p.to_path_buf())
-                            .to_string_lossy()
-                            .to_string();
-                        s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
-                    },
-                )
+                Some({
+                    let s = p
+                        .canonicalize()
+                        .unwrap_or_else(|_| p.to_path_buf())
+                        .to_string_lossy()
+                        .to_string();
+                    s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+                })
             } else {
                 None
             }
@@ -216,6 +322,11 @@ fn main() {
             save_file_as,
             open_external_url,
             set_window_title,
+            window_start_dragging,
+            window_minimize,
+            window_toggle_maximize,
+            window_close,
+            download_and_install_update,
         ])
         .build(tauri::generate_context!())
         .expect("error while building NotePad");
