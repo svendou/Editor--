@@ -11,13 +11,14 @@ const initial: Tab = {id:'welcome',name:'Welcome.md',content:welcome,dirty:false
 function App() {
   const [tabs,setTabs] = useState<Tab[]>([initial]); const [active,setActive] = useState('welcome'); const [dark,setDark] = useState(true); const [sidebar,setSidebar] = useState(true); const [find,setFind] = useState(''); const [replace,setReplace] = useState(''); const [showFind,setShowFind] = useState(false); const [status,setStatus] = useState('Ready'); const editor = useRef<HTMLTextAreaElement>(null)
   const current = tabs.find(t=>t.id===active) ?? tabs[0]
-  useEffect(()=>{ const saved=localStorage.getItem('liquidpad-session'); if(saved) try { const parsed=JSON.parse(saved); if(parsed.length){setTabs(parsed);setActive(parsed[0].id)} } catch {} },[])
-  useEffect(()=>localStorage.setItem('liquidpad-session',JSON.stringify(tabs)),[tabs])
+  useEffect(()=>{ const saved=localStorage.getItem('notepad-session'); if(saved) try { const parsed=JSON.parse(saved); if(parsed.length){setTabs(parsed);setActive(parsed[0].id)} } catch {} },[])
+  useEffect(()=>localStorage.setItem('notepad-session',JSON.stringify(tabs)),[tabs])
   const update=(patch:Partial<Tab>)=>setTabs(xs=>xs.map(t=>t.id===active?{...t,...patch}:t))
   const create=()=>{const id=crypto.randomUUID(); setTabs(xs=>[...xs,{id,name:`Untitled-${xs.length+1}`,content:'',dirty:true,language:'Plain Text',encoding:'UTF-8',lineEnding:'LF'}]);setActive(id)}
   const close=(id:string)=>setTabs(xs=>{const next=xs.filter(t=>t.id!==id); if(!next.length){const n={...initial,id:crypto.randomUUID()};setActive(n.id);return[n]} if(id===active)setActive(next[0].id);return next})
   const openFile=async()=>{try{const [h]=await (window as any).showOpenFilePicker();const f=await h.getFile();const c=await f.text();const id=crypto.randomUUID();setTabs(xs=>[...xs,{id,name:f.name,path:f.name,content:c,dirty:false,language:detect(f.name,c),encoding:'UTF-8',lineEnding:c.includes('\r\n')?'CRLF':'LF'}]);setActive(id)}catch{setStatus('Open cancelled')}}
-  const save=()=>{update({dirty:false});setStatus('Saved to session')}\n  const checkForUpdates=async()=>{try{const release=await fetch('https://api.github.com/repos/svendou/NotepadForMac/releases/latest').then(r=>r.json());if(release.html_url) window.open(release.html_url,'_blank');setStatus(release.tag_name?Latest release :'No release found')}catch{setStatus('Update check unavailable')}}
+  const save=()=>{update({dirty:false});setStatus('Saved to session')}
+  const checkForUpdates=async()=>{try{const release=await fetch('https://api.github.com/repos/svendou/NotepadForMac/releases/latest').then(r=>r.json());if(release.html_url) window.open(release.html_url,'_blank');setStatus(release.tag_name ? `Latest release ${release.tag_name}` : 'No release found')}catch{setStatus('Update check unavailable')}}
   const replaceAll=()=>{if(find) update({content:current.content.split(find).join(replace),dirty:true})}
   const lines=(current.content.match(/\n/g)||[]).length+1
   const visible=current.content
