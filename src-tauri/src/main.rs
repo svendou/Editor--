@@ -281,7 +281,7 @@ async fn download_and_install_update(
             .spawn()
             .map_err(|e| format!("Failed to open DMG: {e}"))?;
         let _ = app;
-        return Ok(format!("Downloaded {safe_name} — drag NotePad to Applications"));
+        return Ok(format!("Downloaded {safe_name} — drag Editor-- to Applications"));
     }
 
     #[cfg(target_os = "linux")]
@@ -342,7 +342,7 @@ fn main() {
             download_and_install_update,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building NotePad");
+        .expect("error while building Editor--");
 
     app.run(|_app_handle, _event| {
         #[cfg(target_os = "macos")]

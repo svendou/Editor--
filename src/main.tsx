@@ -33,9 +33,10 @@ import {
   startWindowDragging,
   toggleMaximizeWindow,
 } from './lib/tauri'
+import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.1.20'
+const APP_VERSION = '0.1.21'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 
@@ -166,7 +167,7 @@ function App() {
 
   useEffect(() => {
     const mark = current.dirty ? ' •' : ''
-    void setWindowTitle(`${current.name}${mark} — NotePad`)
+    void setWindowTitle(`${current.name}${mark} — Editor--`)
   }, [current.dirty, current.name])
 
   useEffect(() => {
@@ -588,15 +589,16 @@ function App() {
           if (e.target === e.currentTarget) void toggleMaximizeWindow()
         }}
       >
-        <div
-          className="app-mark"
-          title={`NotePad v${APP_VERSION}`}
+        <img
+          src={logoUrl}
+          alt="Editor--"
+          className="app-mark-img"
+          draggable={false}
+          title={`Editor-- v${APP_VERSION}`}
           onMouseDown={(e) => {
             if (e.button === 0) void startWindowDragging()
           }}
-        >
-          N
-        </div>
+        />
         <div
           className="tabs-scroll"
           onMouseDown={(e) => {

@@ -47,7 +47,7 @@ jobs:
       - run: npm run tauri build -- --target ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
-          name: notepad-${{ matrix.target }}
+          name: editormm-${{ matrix.target }}
           path: src-tauri/target/${{ matrix.target }}/release/bundle/**
           if-no-files-found: error
   publish:
@@ -62,18 +62,18 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: NotePad ${{ github.ref_name }}
+          name: Editor-- ${{ github.ref_name }}
           draft: false
           prerelease: false
           generate_release_notes: true
           body: |
-            ## NotePad ${{ github.ref_name }}
+            ## Editor-- ${{ github.ref_name }}
 
-            - 跨平台 NotePad 文本与代码编辑器（macOS Liquid Glass / Windows / Linux）
+            - 跨平台 Editor-- 文本与代码编辑器（macOS Liquid Glass / Windows / Linux）
             - 接入 CodeMirror 6 编辑器内核与多级语法自动识别高亮
             - 原生跨平台文件打开、保存与另存为支持
             - macOS 提供 Apple Silicon（M 系列）构建
-            - Windows 安装到 C:\Program Files\NotePad，支持覆盖升级
+            - Windows 安装到 C:\Program Files\Editor--，支持覆盖升级
             - Linux 提供 AppImage、deb 和 rpm
           files: |
             release-assets/**/*.dmg
