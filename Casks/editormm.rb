@@ -2,10 +2,10 @@ cask "editormm" do
   version "0.1.21"
   sha256 :no_check
 
-  url "https://github.com/svendou/NotepadForMac/releases/download/v#{version}/Editor--_#{version}_aarch64.dmg"
+  url "https://github.com/svendou/Editor--/releases/download/v#{version}/Editor--_#{version}_aarch64.dmg"
   name "Editor--"
   desc "Lightweight cross-platform text and code editor"
-  homepage "https://github.com/svendou/NotepadForMac"
+  homepage "https://github.com/svendou/Editor--"
 
   depends_on macos: ">= :ventura"
   depends_on arch: :arm64

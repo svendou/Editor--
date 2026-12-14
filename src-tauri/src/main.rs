@@ -212,7 +212,7 @@ async fn download_and_install_update(
     url: String,
     file_name: String,
 ) -> Result<String, String> {
-    if !url.starts_with("https://github.com/svendou/NotepadForMac/")
+    if !url.starts_with("https://github.com/svendou/Editor--/")
         && !url.starts_with("https://objects.githubusercontent.com/")
         && !url.starts_with("https://release-assets.githubusercontent.com/")
     {

@@ -325,7 +325,7 @@ function App() {
   }, [current, handleSaveAs, notify, t, updateCurrent])
 
   const fetchLatestRelease = useCallback(async () => {
-    const res = await fetch('https://api.github.com/repos/svendou/NotepadForMac/releases/latest')
+    const res = await fetch('https://api.github.com/repos/svendou/Editor--/releases/latest')
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const release = (await res.json()) as {
       tag_name?: string
@@ -343,7 +343,7 @@ function App() {
         : assets.find((a) => a.name.endsWith('.AppImage'))
     return {
       tag,
-      url: release.html_url ?? 'https://github.com/svendou/NotepadForMac/releases/latest',
+      url: release.html_url ?? 'https://github.com/svendou/Editor--/releases/latest',
       assetUrl: match?.browser_download_url,
       assetName: match?.name,
     }
