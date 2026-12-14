@@ -28,7 +28,7 @@ import {
 } from './lib/tauri'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.1.14'
+const APP_VERSION = '0.1.15'
 const SESSION_KEY = 'notepad-session-v3'
 
 type Tab = {
