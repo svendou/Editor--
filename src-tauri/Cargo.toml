@@ -1,6 +1,6 @@
 [package]
 name = "editormm"
-version = "0.1.23"
+version = "0.1.24"
 description = "Editor-- cross-platform editor"
 authors = ["svendou"]
 edition = "2021"
@@ -9,10 +9,13 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+chardetng = "0.1"
+encoding_rs = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
 
 [features]
 default = ["custom-protocol"]

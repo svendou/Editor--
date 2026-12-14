@@ -1,8 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use chardetng::EncodingDetector;
+use encoding_rs::Encoding;
 use serde::Serialize;
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::UNIX_EPOCH;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
@@ -16,6 +19,7 @@ struct OpenedFile {
     content: String,
     encoding: String,
     line_ending: String,
+    mtime: u64,
 }
 
 #[derive(Serialize)]
@@ -23,23 +27,131 @@ struct OpenedFile {
 struct SavedFile {
     path: String,
     name: String,
+    mtime: u64,
 }
 
-fn read_file_internal(path: &Path) -> Result<OpenedFile, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("Failed to read file: {e}"))?;
-    let (encoding, raw_text) = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        (
-            "UTF-8 BOM".to_string(),
-            String::from_utf8_lossy(&bytes[3..]).into_owned(),
-        )
-    } else {
-        match String::from_utf8(bytes.clone()) {
-            Ok(s) => ("UTF-8".to_string(), s),
-            Err(_) => (
-                "UTF-8 (Lossy)".to_string(),
-                String::from_utf8_lossy(&bytes).into_owned(),
-            ),
+fn clean_os_path(path: &Path) -> String {
+    let s = path.to_string_lossy().to_string();
+    s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+}
+
+fn file_mtime_ms(path: &Path) -> u64 {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn normalize_encoding_label(name: &str) -> String {
+    match name.to_ascii_lowercase().as_str() {
+        "utf-8" | "utf8" => "UTF-8".to_string(),
+        "utf-8 bom" | "utf-8-bom" => "UTF-8 BOM".to_string(),
+        "gbk" => "GBK".to_string(),
+        "gb18030" => "GB18030".to_string(),
+        "big5" => "Big5".to_string(),
+        "shift_jis" | "shift-jis" | "sjis" => "Shift_JIS".to_string(),
+        "utf-16le" => "UTF-16LE".to_string(),
+        "utf-16be" => "UTF-16BE".to_string(),
+        "windows-1252" => "Windows-1252".to_string(),
+        other => other.to_uppercase(),
+    }
+}
+
+fn decode_bytes_auto(bytes: &[u8]) -> (String, String) {
+    if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        let (cow, _, _) = encoding_rs::UTF_8.decode(&bytes[3..]);
+        return ("UTF-8 BOM".to_string(), cow.into_owned());
+    }
+    if bytes.starts_with(&[0xFF, 0xFE]) {
+        let (cow, _, _) = encoding_rs::UTF_16LE.decode(&bytes[2..]);
+        return ("UTF-16LE".to_string(), cow.into_owned());
+    }
+    if bytes.starts_with(&[0xFE, 0xFF]) {
+        let (cow, _, _) = encoding_rs::UTF_16BE.decode(&bytes[2..]);
+        return ("UTF-16BE".to_string(), cow.into_owned());
+    }
+    if let Ok(valid_utf8) = std::str::from_utf8(bytes) {
+        return ("UTF-8".to_string(), valid_utf8.to_string());
+    }
+    let mut detector = EncodingDetector::new();
+    detector.feed(bytes, true);
+    let enc = detector.guess(None, true);
+    let (cow, _, _) = enc.decode(bytes);
+    (normalize_encoding_label(enc.name()), cow.into_owned())
+}
+
+fn decode_bytes_with(bytes: &[u8], encoding_label: &str) -> (String, String) {
+    let norm = normalize_encoding_label(encoding_label);
+    match norm.as_str() {
+        "UTF-8 BOM" => {
+            let slice = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+            let (cow, _, _) = encoding_rs::UTF_8.decode(slice);
+            (norm, cow.into_owned())
         }
+        "UTF-8" => {
+            let slice = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+            let (cow, _, _) = encoding_rs::UTF_8.decode(slice);
+            (norm, cow.into_owned())
+        }
+        "UTF-16LE" => {
+            let slice = bytes.strip_prefix(&[0xFF, 0xFE]).unwrap_or(bytes);
+            let (cow, _, _) = encoding_rs::UTF_16LE.decode(slice);
+            (norm, cow.into_owned())
+        }
+        "UTF-16BE" => {
+            let slice = bytes.strip_prefix(&[0xFE, 0xFF]).unwrap_or(bytes);
+            let (cow, _, _) = encoding_rs::UTF_16BE.decode(slice);
+            (norm, cow.into_owned())
+        }
+        _ => {
+            let enc = Encoding::for_label(norm.as_bytes()).unwrap_or(encoding_rs::UTF_8);
+            let (cow, _, _) = enc.decode(bytes);
+            (normalize_encoding_label(enc.name()), cow.into_owned())
+        }
+    }
+}
+
+fn encode_text(content: &str, encoding_label: &str) -> Vec<u8> {
+    let norm = normalize_encoding_label(encoding_label);
+    match norm.as_str() {
+        "UTF-8 BOM" => {
+            let mut out = Vec::with_capacity(content.len() + 3);
+            out.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+            out.extend_from_slice(content.as_bytes());
+            out
+        }
+        "UTF-8" => content.as_bytes().to_vec(),
+        "UTF-16LE" => {
+            let mut out = Vec::with_capacity(content.len() * 2 + 2);
+            out.extend_from_slice(&[0xFF, 0xFE]);
+            for u in content.encode_utf16() {
+                out.extend_from_slice(&u.to_le_bytes());
+            }
+            out
+        }
+        "UTF-16BE" => {
+            let mut out = Vec::with_capacity(content.len() * 2 + 2);
+            out.extend_from_slice(&[0xFE, 0xFF]);
+            for u in content.encode_utf16() {
+                out.extend_from_slice(&u.to_be_bytes());
+            }
+            out
+        }
+        _ => {
+            let enc = Encoding::for_label(norm.as_bytes()).unwrap_or(encoding_rs::UTF_8);
+            let (cow, _, _) = enc.encode(content);
+            cow.into_owned()
+        }
+    }
+}
+
+fn read_file_internal(path: &Path, force_encoding: Option<&str>) -> Result<OpenedFile, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("Failed to read file: {e}"))?;
+    let (encoding, raw_text) = match force_encoding {
+        Some(enc) => decode_bytes_with(&bytes, enc),
+        None => decode_bytes_auto(&bytes),
     };
 
     let line_ending = if raw_text.contains("\r\n") {
@@ -56,27 +168,20 @@ fn read_file_internal(path: &Path) -> Result<OpenedFile, String> {
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "Untitled".to_string());
 
-    let clean_path = {
-        let s = path.to_string_lossy().to_string();
-        s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
-    };
-
     Ok(OpenedFile {
-        path: clean_path,
+        path: clean_os_path(path),
         name,
         content: raw_text,
         encoding,
         line_ending,
+        mtime: file_mtime_ms(path),
     })
 }
 
-fn write_file_internal(path: &Path, content: &str, encoding: &str) -> Result<(), String> {
-    let mut data: Vec<u8> = Vec::with_capacity(content.len() + 3);
-    if encoding == "UTF-8 BOM" {
-        data.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
-    }
-    data.extend_from_slice(content.as_bytes());
-    std::fs::write(path, data).map_err(|e| format!("Failed to write file: {e}"))
+fn write_file_internal(path: &Path, content: &str, encoding: &str) -> Result<u64, String> {
+    let data = encode_text(content, encoding);
+    std::fs::write(path, data).map_err(|e| format!("Failed to write file: {e}"))?;
+    Ok(file_mtime_ms(path))
 }
 
 fn dispatch_open_path(app: &tauri::AppHandle, path_str: &str) {
@@ -109,16 +214,26 @@ async fn pick_and_open_file(app: tauri::AppHandle) -> Result<Option<OpenedFile>,
         return Ok(None);
     };
     let path = file_path.into_path().map_err(|e| e.to_string())?;
-    read_file_internal(&path).map(Some)
+    read_file_internal(&path, None).map(Some)
 }
 
 #[tauri::command]
 async fn open_file_by_path(path: String) -> Result<OpenedFile, String> {
-    read_file_internal(Path::new(&path))
+    read_file_internal(Path::new(&path), None)
 }
 
 #[tauri::command]
-async fn save_file(path: String, content: String, encoding: Option<String>) -> Result<(), String> {
+async fn reopen_file_with_encoding(path: String, encoding: String) -> Result<OpenedFile, String> {
+    read_file_internal(Path::new(&path), Some(&encoding))
+}
+
+#[tauri::command]
+async fn get_file_mtime(path: String) -> Result<u64, String> {
+    Ok(file_mtime_ms(Path::new(&path)))
+}
+
+#[tauri::command]
+async fn save_file(path: String, content: String, encoding: Option<String>) -> Result<u64, String> {
     let enc = encoding.as_deref().unwrap_or("UTF-8");
     write_file_internal(Path::new(&path), &content, enc)
 }
@@ -146,14 +261,15 @@ async fn save_file_as(
     };
     let path = file_path.into_path().map_err(|e| e.to_string())?;
     let enc = encoding.as_deref().unwrap_or("UTF-8");
-    write_file_internal(&path, &content, enc)?;
+    let mtime = write_file_internal(&path, &content, enc)?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "Untitled".to_string());
     Ok(Some(SavedFile {
-        path: path.to_string_lossy().to_string(),
+        path: clean_os_path(&path),
         name,
+        mtime,
     }))
 }
 
@@ -250,10 +366,7 @@ async fn download_and_install_update(
     #[cfg(target_os = "windows")]
     {
         let current_exe = std::env::current_exe()
-            .map(|p| {
-                let s = p.to_string_lossy().to_string();
-                s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
-            })
+            .map(|p| clean_os_path(&p))
             .unwrap_or_default();
         let esc_dest = dest_str.replace("'", "''");
         let esc_exe = current_exe.replace("'", "''");
@@ -301,14 +414,8 @@ fn main() {
         .filter_map(|arg| {
             let p = Path::new(&arg);
             if p.is_file() {
-                Some({
-                    let s = p
-                        .canonicalize()
-                        .unwrap_or_else(|_| p.to_path_buf())
-                        .to_string_lossy()
-                        .to_string();
-                    s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
-                })
+                let canon = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+                Some(clean_os_path(&canon))
             } else {
                 None
             }
@@ -316,13 +423,26 @@ fn main() {
         .collect();
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if let Some(webview) = app.get_webview_window("main") {
+                let _ = webview.unminimize();
+                let _ = webview.set_focus();
+            }
+            for arg in argv.into_iter().skip(1) {
+                let p = Path::new(&arg);
+                if p.is_file() {
+                    let canon = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+                    dispatch_open_path(app, &clean_os_path(&canon));
+                }
+            }
+        }))
         .manage(PendingFiles(Mutex::new(initial_files)))
         .plugin(tauri_plugin_dialog::init())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 for path in paths {
                     if path.is_file() {
-                        dispatch_open_path(window.app_handle(), &path.to_string_lossy());
+                        dispatch_open_path(window.app_handle(), &clean_os_path(&path));
                     }
                 }
             }
@@ -331,6 +451,8 @@ fn main() {
             get_startup_files,
             pick_and_open_file,
             open_file_by_path,
+            reopen_file_with_encoding,
+            get_file_mtime,
             save_file,
             save_file_as,
             open_external_url,
@@ -350,7 +472,7 @@ fn main() {
             for url in urls {
                 if let Ok(path) = url.to_file_path() {
                     if path.is_file() {
-                        let path_str = path.to_string_lossy().to_string();
+                        let path_str = clean_os_path(&path);
                         if let Some(state) = _app_handle.try_state::<PendingFiles>() {
                             if let Ok(mut pending) = state.0.lock() {
                                 pending.push(path_str.clone());

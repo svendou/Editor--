@@ -19,6 +19,8 @@ interface CodeEditorProps {
   language: string
   dark: boolean
   wordWrap: boolean
+  fontSize: number
+  gotoLine: { line: number; seq: number } | null
   selectionRange: { from: number; to: number } | null
   onChange: (value: string) => void
   onCursorChange: (info: CursorInfo) => void
@@ -54,7 +56,7 @@ const lightHighlight = HighlightStyle.define([
   { tag: [tags.special(tags.variableName)], color: '#d97706' },
 ])
 
-function createThemeExtension(dark: boolean): Extension {
+function createThemeExtension(dark: boolean, fontSize: number): Extension {
   return [
     EditorView.theme(
       {
@@ -62,7 +64,7 @@ function createThemeExtension(dark: boolean): Extension {
           height: '100%',
           backgroundColor: 'transparent',
           color: dark ? '#dde4f0' : '#1f2937',
-          fontSize: '13.5px',
+          fontSize: `${fontSize}px`,
         },
         '.cm-scroller': {
           fontFamily: "'SF Mono', 'JetBrains Mono', Menlo, Consolas, ui-monospace, monospace",
@@ -114,6 +116,8 @@ export function CodeEditor({
   language,
   dark,
   wordWrap,
+  fontSize,
+  gotoLine,
   selectionRange,
   onChange,
   onCursorChange,
@@ -155,7 +159,7 @@ export function CodeEditor({
         basicSetup,
         keymap.of([indentWithTab]),
         langComp.current.of(getLanguageExtension(language)),
-        themeComp.current.of(createThemeExtension(dark)),
+        themeComp.current.of(createThemeExtension(dark, fontSize)),
         wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),
         updateListener,
       ],
@@ -205,9 +209,21 @@ export function CodeEditor({
     const view = viewRef.current
     if (!view) return
     view.dispatch({
-      effects: themeComp.current.reconfigure(createThemeExtension(dark)),
+      effects: themeComp.current.reconfigure(createThemeExtension(dark, fontSize)),
     })
-  }, [dark])
+  }, [dark, fontSize])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view || !gotoLine) return
+    const clamped = Math.max(1, Math.min(gotoLine.line, view.state.doc.lines))
+    const lineObj = view.state.doc.line(clamped)
+    view.dispatch({
+      selection: { anchor: lineObj.from },
+      effects: EditorView.scrollIntoView(lineObj.from, { y: 'center' }),
+    })
+    view.focus()
+  }, [gotoLine])
 
   useEffect(() => {
     const view = viewRef.current

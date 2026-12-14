@@ -14,11 +14,12 @@ import {
 import { CodeEditor, type CursorInfo } from './components/CodeEditor'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
 import { I18N, type Locale } from './lib/i18n'
-import { renderMarkdown } from './lib/renderMarkdown'
 import { formatPythonDict, jsonToPythonDict, minifyPythonDict, pythonDictToJson } from './lib/pythonDict'
+import { renderMarkdown } from './lib/renderMarkdown'
 import {
   closeWindow,
   downloadAndInstallUpdate,
+  getFileMtime,
   getStartupFiles,
   isMacOS,
   isTauri,
@@ -27,6 +28,7 @@ import {
   openExternalUrl,
   openFileByPath,
   pickAndOpenFile,
+  reopenFileWithEncoding,
   saveFile,
   saveFileAs,
   setWindowTitle,
@@ -36,9 +38,22 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.1.23'
+const APP_VERSION = '0.1.24'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
+const FONT_KEY = 'editormm-font-size'
+
+const SUPPORTED_ENCODINGS = [
+  'UTF-8',
+  'UTF-8 BOM',
+  'GBK',
+  'GB18030',
+  'Big5',
+  'Shift_JIS',
+  'UTF-16LE',
+  'UTF-16BE',
+  'Windows-1252',
+] as const
 
 type MdViewMode = 'edit' | 'split' | 'preview'
 type MenuKey = 'file' | 'edit' | 'view' | 'help' | null
@@ -53,6 +68,8 @@ type Tab = {
   languageManual?: boolean
   encoding: string
   lineEnding: 'LF' | 'CRLF' | 'CR'
+  mtime?: number
+  externalChanged?: boolean
 }
 
 function makeEmptyTab(index: number, prefix: string): Tab {
@@ -120,10 +137,21 @@ function App() {
   const [active, setActive] = useState<string>(() => tabs[0]?.id ?? '')
   const [dark, setDark] = useState(true)
   const [wordWrap, setWordWrap] = useState(false)
+  const [fontSize, setFontSize] = useState<number>(() => {
+    const saved = Number(localStorage.getItem(FONT_KEY))
+    return saved >= 10 && saved <= 28 ? saved : 13.5
+  })
   const [showFind, setShowFind] = useState(false)
+  const [showGoto, setShowGoto] = useState(false)
+  const [gotoInput, setGotoInput] = useState('')
+  const [gotoLine, setGotoLine] = useState<{ line: number; seq: number } | null>(null)
+  const [pendingCloseId, setPendingCloseId] = useState<string | null>(null)
+  const [dragTabId, setDragTabId] = useState<string | null>(null)
   const [openMenu, setOpenMenu] = useState<MenuKey>(null)
   const [mdMode, setMdMode] = useState<MdViewMode>('edit')
   const [showLangMenu, setShowLangMenu] = useState(false)
+  const [showEncMenu, setShowEncMenu] = useState(false)
+  const [encActionMode, setEncActionMode] = useState<'reopen' | 'convert'>('reopen')
   const [updateInfo, setUpdateInfo] = useState<{
     tag: string
     url: string
@@ -140,12 +168,18 @@ function App() {
   const [cursor, setCursor] = useState<CursorInfo>({ line: 1, col: 1, selected: 0 })
   const [toast, setToast] = useState('')
   const findInputRef = useRef<HTMLInputElement>(null)
+  const gotoInputRef = useRef<HTMLInputElement>(null)
   const menubarRef = useRef<HTMLDivElement>(null)
   const langMenuRef = useRef<HTMLDivElement>(null)
+  const encMenuRef = useRef<HTMLDivElement>(null)
   const toastTimer = useRef<number | null>(null)
 
   const mac = useMemo(() => isMacOS(), [])
   const current = useMemo(() => tabs.find((tab) => tab.id === active) ?? tabs[0], [tabs, active])
+  const pendingCloseTab = useMemo(
+    () => (pendingCloseId ? tabs.find((tab) => tab.id === pendingCloseId) ?? null : null),
+    [pendingCloseId, tabs]
+  )
 
   const notify = useCallback((msg: string) => {
     setToast(msg)
@@ -156,6 +190,10 @@ function App() {
   useEffect(() => {
     localStorage.setItem(LOCALE_KEY, locale)
   }, [locale])
+
+  useEffect(() => {
+    localStorage.setItem(FONT_KEY, String(fontSize))
+  }, [fontSize])
 
   useEffect(() => {
     try {
@@ -171,7 +209,7 @@ function App() {
   }, [current.dirty, current.name])
 
   useEffect(() => {
-    if (!openMenu && !showLangMenu) return
+    if (!openMenu && !showLangMenu && !showEncMenu) return
     const onDocClick = (e: MouseEvent) => {
       if (openMenu && menubarRef.current && !menubarRef.current.contains(e.target as Node)) {
         setOpenMenu(null)
@@ -179,16 +217,21 @@ function App() {
       if (showLangMenu && langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
         setShowLangMenu(false)
       }
+      if (showEncMenu && encMenuRef.current && !encMenuRef.current.contains(e.target as Node)) {
+        setShowEncMenu(false)
+      }
     }
     document.addEventListener('mousedown', onDocClick)
     return () => document.removeEventListener('mousedown', onDocClick)
-  }, [openMenu, showLangMenu])
+  }, [openMenu, showEncMenu, showLangMenu])
+
+  const updateTabById = useCallback((id: string, patch: Partial<Tab>) => {
+    setTabs((prev) => prev.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)))
+  }, [])
 
   const updateCurrent = useCallback(
-    (patch: Partial<Tab>) => {
-      setTabs((prev) => prev.map((tab) => (tab.id === current.id ? { ...tab, ...patch } : tab)))
-    },
-    [current.id]
+    (patch: Partial<Tab>) => updateTabById(current.id, patch),
+    [current.id, updateTabById]
   )
 
   const createTab = useCallback(() => {
@@ -198,9 +241,10 @@ function App() {
     setActive(nextTab.id)
   }, [t.untitled, tabs.length])
 
-  const closeTab = useCallback(
+  const forceCloseTab = useCallback(
     (id: string) => {
       setOpenMenu(null)
+      setPendingCloseId(null)
       setTabs((prev) => {
         const next = prev.filter((tab) => tab.id !== id)
         if (next.length === 0) {
@@ -219,8 +263,33 @@ function App() {
     [active, t.untitled]
   )
 
+  const requestCloseTab = useCallback(
+    (id: string) => {
+      const target = tabs.find((tab) => tab.id === id)
+      if (target && target.dirty && target.content.length > 0) {
+        setPendingCloseId(id)
+        return
+      }
+      forceCloseTab(id)
+    },
+    [forceCloseTab, tabs]
+  )
+
+  const reorderTabs = useCallback((fromId: string, toId: string) => {
+    if (fromId === toId) return
+    setTabs((prev) => {
+      const fromIdx = prev.findIndex((tab) => tab.id === fromId)
+      const toIdx = prev.findIndex((tab) => tab.id === toId)
+      if (fromIdx === -1 || toIdx === -1) return prev
+      const next = [...prev]
+      const [moved] = next.splice(fromIdx, 1)
+      next.splice(toIdx, 0, moved)
+      return next
+    })
+  }, [])
+
   const openOpenedFile = useCallback(
-    (opened: { path: string; name: string; content: string; encoding: string; lineEnding: string }) => {
+    (opened: { path: string; name: string; content: string; encoding: string; lineEnding: string; mtime?: number }) => {
       setTabs((prev) => {
         const existing = prev.find((tab) => tab.path && tab.path === opened.path)
         if (existing) {
@@ -239,6 +308,8 @@ function App() {
           languageManual: false,
           encoding: opened.encoding || 'UTF-8',
           lineEnding,
+          mtime: opened.mtime,
+          externalChanged: false,
         }
         if (prev.length === 1 && !prev[0].path && !prev[0].dirty && prev[0].content === '') {
           setActive(id)
@@ -273,6 +344,52 @@ function App() {
     }
   }, [notify, openOpenedFile, t])
 
+  // Check for external modifications on active file (on window focus + 4s interval)
+  useEffect(() => {
+    if (!isTauri() || !current.path || !current.mtime) return
+    const checkMtime = () => {
+      if (!current.path || !current.mtime) return
+      void getFileMtime(current.path)
+        .then((diskMtime) => {
+          if (diskMtime > 0 && current.mtime && diskMtime > current.mtime + 500 && !current.externalChanged) {
+            updateCurrent({ externalChanged: true })
+          }
+        })
+        .catch(() => {})
+    }
+    window.addEventListener('focus', checkMtime)
+    const timer = window.setInterval(checkMtime, 4000)
+    return () => {
+      window.removeEventListener('focus', checkMtime)
+      window.clearInterval(timer)
+    }
+  }, [current.externalChanged, current.mtime, current.path, updateCurrent])
+
+  const handleReloadExternal = useCallback(async () => {
+    if (!current.path) return
+    try {
+      const opened = await reopenFileWithEncoding(current.path, current.encoding)
+      const lineEnding = opened.lineEnding === 'CRLF' || opened.lineEnding === 'CR' ? opened.lineEnding : 'LF'
+      updateCurrent({
+        content: opened.content,
+        dirty: false,
+        encoding: opened.encoding,
+        lineEnding,
+        mtime: opened.mtime,
+        externalChanged: false,
+      })
+      notify(t.reloaded(current.name))
+    } catch (err) {
+      notify(t.openFailed(err instanceof Error ? err.message : String(err)))
+    }
+  }, [current.encoding, current.name, current.path, notify, t, updateCurrent])
+
+  const handleIgnoreExternal = useCallback(async () => {
+    if (!current.path) return
+    const diskMtime = await getFileMtime(current.path).catch(() => Date.now())
+    updateCurrent({ mtime: diskMtime || Date.now(), externalChanged: false })
+  }, [current.path, updateCurrent])
+
   const handleOpenFile = useCallback(async () => {
     setOpenMenu(null)
     try {
@@ -283,6 +400,41 @@ function App() {
       notify(t.openFailed(err instanceof Error ? err.message : String(err)))
     }
   }, [notify, openOpenedFile, t])
+
+  const saveTabById = useCallback(
+    async (tab: Tab): Promise<boolean> => {
+      try {
+        if (tab.path && isTauri()) {
+          const mtime = await saveFile(tab.path, tab.content, tab.encoding)
+          updateTabById(tab.id, { dirty: false, mtime, externalChanged: false })
+          notify(t.saved(tab.name))
+          return true
+        }
+        if (isTauri()) {
+          const saved = await saveFileAs(tab.name, tab.content, tab.encoding)
+          if (!saved) return false
+          const nextLang = tab.languageManual ? tab.language : detectLanguage(saved.name, tab.content)
+          updateTabById(tab.id, {
+            name: saved.name,
+            path: saved.path,
+            dirty: false,
+            language: nextLang,
+            mtime: saved.mtime,
+            externalChanged: false,
+          })
+          notify(t.saved(saved.name))
+          return true
+        }
+        updateTabById(tab.id, { dirty: false })
+        notify(t.savedSession)
+        return true
+      } catch (err) {
+        notify(t.saveFailed(err instanceof Error ? err.message : String(err)))
+        return false
+      }
+    },
+    [notify, t, updateTabById]
+  )
 
   const handleSaveAs = useCallback(async () => {
     setOpenMenu(null)
@@ -297,6 +449,8 @@ function App() {
         path: saved.path,
         dirty: false,
         language: nextLang,
+        mtime: saved.mtime,
+        externalChanged: false,
       })
       notify(t.saved(saved.name))
     } catch (err) {
@@ -306,23 +460,33 @@ function App() {
 
   const handleSave = useCallback(async () => {
     setOpenMenu(null)
-    try {
-      if (current.path && isTauri()) {
-        await saveFile(current.path, current.content, current.encoding)
-        updateCurrent({ dirty: false })
-        notify(t.saved(current.name))
+    await saveTabById(current)
+  }, [current, saveTabById])
+
+  const handleSelectEncoding = useCallback(
+    async (enc: string) => {
+      setShowEncMenu(false)
+      if (encActionMode === 'reopen' && current.path && isTauri()) {
+        try {
+          const opened = await reopenFileWithEncoding(current.path, enc)
+          updateCurrent({
+            content: opened.content,
+            encoding: opened.encoding,
+            dirty: false,
+            mtime: opened.mtime,
+            externalChanged: false,
+          })
+          notify(t.reopenedWithEnc(opened.encoding))
+        } catch (err) {
+          notify(t.openFailed(err instanceof Error ? err.message : String(err)))
+        }
         return
       }
-      if (isTauri()) {
-        await handleSaveAs()
-        return
-      }
-      updateCurrent({ dirty: false })
-      notify(t.savedSession)
-    } catch (err) {
-      notify(t.saveFailed(err instanceof Error ? err.message : String(err)))
-    }
-  }, [current, handleSaveAs, notify, t, updateCurrent])
+      updateCurrent({ encoding: enc, dirty: true })
+      notify(t.encodingSet(enc))
+    },
+    [current.path, encActionMode, notify, t, updateCurrent]
+  )
 
   const fetchLatestRelease = useCallback(async () => {
     const res = await fetch('https://api.github.com/repos/svendou/Editor--/releases/latest')
@@ -395,7 +559,21 @@ function App() {
   }, [fetchLatestRelease, notify, t])
 
   const runTool = useCallback(
-    (action: 'formatJson' | 'minifyJson' | 'formatPyDict' | 'minifyPyDict' | 'pyToJson' | 'jsonToPy' | 'sort' | 'dedupe' | 'removeEmpty' | 'trim' | 'upper' | 'lower') => {
+    (
+      action:
+        | 'formatJson'
+        | 'minifyJson'
+        | 'formatPyDict'
+        | 'minifyPyDict'
+        | 'pyToJson'
+        | 'jsonToPy'
+        | 'sort'
+        | 'dedupe'
+        | 'removeEmpty'
+        | 'trim'
+        | 'upper'
+        | 'lower'
+    ) => {
       setOpenMenu(null)
       const eol = current.lineEnding === 'CRLF' ? '\r\n' : '\n'
       const lines = current.content.split(/\r\n|\r|\n/)
@@ -532,6 +710,15 @@ function App() {
     [current.languageManual, current.name, updateCurrent]
   )
 
+  const submitGotoLine = useCallback(() => {
+    const num = parseInt(gotoInput, 10)
+    if (!Number.isNaN(num) && num >= 1) {
+      setGotoLine({ line: num, seq: Date.now() })
+    }
+    setShowGoto(false)
+    setGotoInput('')
+  }, [gotoInput])
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = mac ? e.metaKey : e.ctrlKey
@@ -549,7 +736,27 @@ function App() {
         createTab()
       } else if (mod && e.key.toLowerCase() === 'w') {
         e.preventDefault()
-        closeTab(current.id)
+        requestCloseTab(current.id)
+      } else if (mod && e.key.toLowerCase() === 'g') {
+        e.preventDefault()
+        setShowGoto(true)
+        setGotoInput(String(cursor.line))
+        setTimeout(() => gotoInputRef.current?.select(), 0)
+      } else if (mod && (e.key === '=' || e.key === '+')) {
+        e.preventDefault()
+        setFontSize((s) => Math.min(28, Number((s + 1).toFixed(1))))
+      } else if (mod && e.key === '-') {
+        e.preventDefault()
+        setFontSize((s) => Math.max(10, Number((s - 1).toFixed(1))))
+      } else if (mod && e.key === '0') {
+        e.preventDefault()
+        setFontSize(13.5)
+      } else if (mod && e.key >= '1' && e.key <= '9') {
+        const idx = Number(e.key) - 1
+        if (idx < tabs.length) {
+          e.preventDefault()
+          setActive(tabs[idx].id)
+        }
       } else if (mod && e.shiftKey && e.key.toLowerCase() === 'v') {
         e.preventDefault()
         setMdMode((m) => (m === 'edit' ? 'split' : m === 'split' ? 'preview' : 'edit'))
@@ -559,13 +766,32 @@ function App() {
         setTimeout(() => findInputRef.current?.focus(), 0)
       } else if (e.key === 'Escape') {
         if (showFind) setShowFind(false)
+        if (showGoto) setShowGoto(false)
+        if (pendingCloseId) setPendingCloseId(null)
         if (openMenu) setOpenMenu(null)
         if (showLangMenu) setShowLangMenu(false)
+        if (showEncMenu) setShowEncMenu(false)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [closeTab, createTab, current.id, handleOpenFile, handleSave, handleSaveAs, mac, openMenu, showFind, showLangMenu])
+  }, [
+    createTab,
+    current.id,
+    cursor.line,
+    handleOpenFile,
+    handleSave,
+    handleSaveAs,
+    mac,
+    openMenu,
+    pendingCloseId,
+    requestCloseTab,
+    showEncMenu,
+    showFind,
+    showGoto,
+    showLangMenu,
+    tabs,
+  ])
 
   const lineCount = useMemo(() => (current.content.match(/\n/g) || []).length + 1, [current.content])
   const isMarkdown = current.language === 'Markdown'
@@ -579,7 +805,7 @@ function App() {
 
   return (
     <div className={dark ? 'app dark' : 'app'}>
-      {/* Row 1: Unified borderless Tab Bar & Window Controls */}
+      {/* Row 1: Unified borderless Tab Bar & OS-native Window Controls */}
       <header
         className="tabstrip"
         onMouseDown={(e) => {
@@ -589,6 +815,14 @@ function App() {
           if (e.target === e.currentTarget) void toggleMaximizeWindow()
         }}
       >
+        {isTauri() && mac && (
+          <div className="mac-lights">
+            <button className="mac-dot red" title={t.close} onClick={() => void closeWindow()} />
+            <button className="mac-dot yellow" title={t.minimize} onClick={() => void minimizeWindow()} />
+            <button className="mac-dot green" title={t.maximize} onClick={() => void toggleMaximizeWindow()} />
+          </div>
+        )}
+
         <img
           src={logoUrl}
           alt="Editor--"
@@ -613,13 +847,24 @@ function App() {
               key={tab.id}
               role="tab"
               tabIndex={0}
+              draggable
               aria-selected={tab.id === current.id}
-              className={'tab ' + (tab.id === current.id ? 'active' : '')}
+              className={
+                'tab ' +
+                (tab.id === current.id ? 'active' : '') +
+                (dragTabId === tab.id ? ' dragging' : '')
+              }
+              onDragStart={() => setDragTabId(tab.id)}
+              onDragOver={(e) => {
+                e.preventDefault()
+                if (dragTabId && dragTabId !== tab.id) reorderTabs(dragTabId, tab.id)
+              }}
+              onDragEnd={() => setDragTabId(null)}
               onClick={() => setActive(tab.id)}
               onMouseDown={(e) => {
                 if (e.button === 1) {
                   e.preventDefault()
-                  closeTab(tab.id)
+                  requestCloseTab(tab.id)
                 }
               }}
               onKeyDown={(e) => {
@@ -635,7 +880,7 @@ function App() {
                 title={t.close}
                 onClick={(e) => {
                   e.stopPropagation()
-                  closeTab(tab.id)
+                  requestCloseTab(tab.id)
                 }}
               >
                 <X size={12} />
@@ -647,7 +892,7 @@ function App() {
           </button>
         </div>
 
-        {isTauri() && (
+        {isTauri() && !mac && (
           <div className="win-controls">
             <button className="win-btn" title={t.minimize} onClick={() => void minimizeWindow()}>
               <Minus size={13} />
@@ -662,7 +907,7 @@ function App() {
         )}
       </header>
 
-      {/* Row 2: Slim Menu Strip (File / Edit / View / Help + 3-mode Markdown switch + Find) */}
+      {/* Row 2: Slim Menu Strip */}
       <nav className="menubar" ref={menubarRef}>
         <div className="menu-group">
           <div className="menu-item-wrap">
@@ -681,7 +926,7 @@ function App() {
                 <button onClick={() => void handleSave()}><span>{t.save}</span><kbd>{mac ? '⌘S' : 'Ctrl+S'}</kbd></button>
                 <button onClick={() => void handleSaveAs()}><span>{t.saveAs}</span><kbd>{mac ? '⇧⌘S' : 'Ctrl+Shift+S'}</kbd></button>
                 <div className="pop-sep" />
-                <button onClick={() => closeTab(current.id)}><span>{t.closeTab}</span><kbd>{mac ? '⌘W' : 'Ctrl+W'}</kbd></button>
+                <button onClick={() => requestCloseTab(current.id)}><span>{t.closeTab}</span><kbd>{mac ? '⌘W' : 'Ctrl+W'}</kbd></button>
               </div>
             )}
           </div>
@@ -704,6 +949,16 @@ function App() {
                   }}
                 >
                   <span>{t.findReplace}</span><kbd>{mac ? '⌘F' : 'Ctrl+F'}</kbd>
+                </button>
+                <button
+                  onClick={() => {
+                    setOpenMenu(null)
+                    setShowGoto(true)
+                    setGotoInput(String(cursor.line))
+                    setTimeout(() => gotoInputRef.current?.select(), 0)
+                  }}
+                >
+                  <span>{t.gotoLine}</span><kbd>{mac ? '⌘G' : 'Ctrl+G'}</kbd>
                 </button>
                 <div className="pop-sep" />
                 <button onClick={() => runTool('formatJson')}><span>{t.formatJson}</span></button>
@@ -744,6 +999,16 @@ function App() {
                 <button onClick={() => { setLocale((l) => (l === 'zh' ? 'en' : 'zh')); setOpenMenu(null) }}>
                   <span>{t.uiLang}</span><em>{locale === 'zh' ? '中文' : 'English'}</em>
                 </button>
+                <div className="pop-sep" />
+                <button onClick={() => { setFontSize((s) => Math.min(28, Number((s + 1).toFixed(1)))); setOpenMenu(null) }}>
+                  <span>{t.zoomIn}</span><kbd>{mac ? '⌘+' : 'Ctrl++'}</kbd>
+                </button>
+                <button onClick={() => { setFontSize((s) => Math.max(10, Number((s - 1).toFixed(1)))); setOpenMenu(null) }}>
+                  <span>{t.zoomOut}</span><kbd>{mac ? '⌘-' : 'Ctrl+-'}</kbd>
+                </button>
+                <button onClick={() => { setFontSize(13.5); setOpenMenu(null) }}>
+                  <span>{t.zoomReset}</span><kbd>{mac ? '⌘0' : 'Ctrl+0'}</kbd>
+                </button>
               </div>
             )}
           </div>
@@ -769,22 +1034,13 @@ function App() {
         <div className="menubar-right">
           {isMarkdown && (
             <div className="md-mode-group" title={`${t.mdPreview} (${mac ? '⇧⌘V' : 'Ctrl+Shift+V'})`}>
-              <button
-                className={mdMode === 'edit' ? 'active' : ''}
-                onClick={() => setMdMode('edit')}
-              >
+              <button className={mdMode === 'edit' ? 'active' : ''} onClick={() => setMdMode('edit')}>
                 {t.modeEdit}
               </button>
-              <button
-                className={mdMode === 'split' ? 'active' : ''}
-                onClick={() => setMdMode('split')}
-              >
+              <button className={mdMode === 'split' ? 'active' : ''} onClick={() => setMdMode('split')}>
                 {t.modeSplit}
               </button>
-              <button
-                className={mdMode === 'preview' ? 'active' : ''}
-                onClick={() => setMdMode('preview')}
-              >
+              <button className={mdMode === 'preview' ? 'active' : ''} onClick={() => setMdMode('preview')}>
                 {t.modePreview}
               </button>
             </div>
@@ -802,6 +1058,21 @@ function App() {
           </button>
         </div>
       </nav>
+
+      {/* External File Change Banner */}
+      {current.externalChanged && (
+        <div className="external-banner">
+          <span>{t.externalChanged}</span>
+          <div className="external-actions">
+            <button className="mini-action primary" onClick={() => void handleReloadExternal()}>
+              {t.reload}
+            </button>
+            <button className="mini-action" onClick={() => void handleIgnoreExternal()}>
+              {t.ignore}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Editor / Preview Stage */}
       <main className="editor-stage">
@@ -860,6 +1131,57 @@ function App() {
           </div>
         )}
 
+        {showGoto && (
+          <div className="modal-backdrop" onMouseDown={() => setShowGoto(false)}>
+            <div className="modal-card glass-float" onMouseDown={(e) => e.stopPropagation()}>
+              <div className="modal-title">{t.gotoLine}</div>
+              <div className="find-row">
+                <input
+                  ref={gotoInputRef}
+                  type="number"
+                  min={1}
+                  max={lineCount}
+                  placeholder={t.gotoPrompt(lineCount)}
+                  value={gotoInput}
+                  onChange={(e) => setGotoInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') submitGotoLine()
+                  }}
+                />
+                <button className="mini-action primary" onClick={submitGotoLine}>
+                  {t.jump}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {pendingCloseTab && (
+          <div className="modal-backdrop" onMouseDown={() => setPendingCloseId(null)}>
+            <div className="modal-card glass-float" onMouseDown={(e) => e.stopPropagation()}>
+              <div className="modal-title">{t.unsavedTitle}</div>
+              <p className="modal-desc">{t.unsavedPrompt(pendingCloseTab.name)}</p>
+              <div className="modal-actions">
+                <button
+                  className="mini-action primary"
+                  onClick={async () => {
+                    const ok = await saveTabById(pendingCloseTab)
+                    if (ok) forceCloseTab(pendingCloseTab.id)
+                  }}
+                >
+                  {t.save}
+                </button>
+                <button className="mini-action danger" onClick={() => forceCloseTab(pendingCloseTab.id)}>
+                  {t.dontSave}
+                </button>
+                <button className="mini-action" onClick={() => setPendingCloseId(null)}>
+                  {t.cancel}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {showEditorPane && (
           <CodeEditor
             tabId={current.id}
@@ -867,6 +1189,8 @@ function App() {
             language={current.language}
             dark={dark}
             wordWrap={wordWrap}
+            fontSize={fontSize}
+            gotoLine={gotoLine}
             selectionRange={selectionRange}
             onChange={handleEditorChange}
             onCursorChange={setCursor}
@@ -896,13 +1220,26 @@ function App() {
               <span>{updating ? t.updating : t.updateTo(updateInfo.tag)}</span>
             </button>
           )}
-          <span>{t.lnCol(cursor.line, cursor.col, cursor.selected)}</span>
+          <button
+            className="status-btn"
+            title={`${t.gotoLine} (${mac ? '⌘G' : 'Ctrl+G'})`}
+            onClick={() => {
+              setShowGoto(true)
+              setGotoInput(String(cursor.line))
+              setTimeout(() => gotoInputRef.current?.select(), 0)
+            }}
+          >
+            {t.lnCol(cursor.line, cursor.col, cursor.selected)}
+          </button>
           <span>{t.lines(lineCount)}</span>
           <div className="lang-wrap" ref={langMenuRef}>
             <button
               className="status-btn lang-trigger"
               title={t.selectLang}
-              onClick={() => setShowLangMenu((v) => !v)}
+              onClick={() => {
+                setShowEncMenu(false)
+                setShowLangMenu((v) => !v)
+              }}
             >
               {!current.languageManual && <span className="auto-dot" title={t.autoDetected} />}
               <span>{displayLang(current.language)}</span>
@@ -926,7 +1263,50 @@ function App() {
               </div>
             )}
           </div>
-          <span>{current.encoding}</span>
+          <div className="lang-wrap" ref={encMenuRef}>
+            <button
+              className="status-btn lang-trigger"
+              title={t.encodingTitle}
+              onClick={() => {
+                setShowLangMenu(false)
+                setEncActionMode(current.path ? 'reopen' : 'convert')
+                setShowEncMenu((v) => !v)
+              }}
+            >
+              <span>{current.encoding}</span>
+              <ChevronUp size={11} />
+            </button>
+            {showEncMenu && (
+              <div className="lang-popover enc-popover glass-float">
+                {current.path && (
+                  <div className="enc-mode-tabs">
+                    <button
+                      className={encActionMode === 'reopen' ? 'active' : ''}
+                      onClick={() => setEncActionMode('reopen')}
+                    >
+                      {t.reopenWithEnc}
+                    </button>
+                    <button
+                      className={encActionMode === 'convert' ? 'active' : ''}
+                      onClick={() => setEncActionMode('convert')}
+                    >
+                      {t.convertToEnc}
+                    </button>
+                  </div>
+                )}
+                {SUPPORTED_ENCODINGS.map((enc) => (
+                  <button
+                    key={enc}
+                    className={enc === current.encoding ? 'selected' : ''}
+                    onClick={() => void handleSelectEncoding(enc)}
+                  >
+                    <span>{enc}</span>
+                    {enc === current.encoding && <Check size={12} />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <button className="status-btn" title={t.switchEol} onClick={toggleLineEnding}>
             {current.lineEnding}
           </button>

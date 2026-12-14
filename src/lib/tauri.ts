@@ -4,11 +4,13 @@ export interface OpenedFile {
   content: string
   encoding: string
   lineEnding: string
+  mtime?: number
 }
 
 export interface SavedFile {
   path: string
   name: string
+  mtime?: number
 }
 
 declare global {
@@ -62,6 +64,7 @@ export async function pickAndOpenFile(): Promise<OpenedFile | null> {
     content,
     encoding: 'UTF-8',
     lineEnding: content.includes('\r\n') ? 'CRLF' : 'LF',
+    mtime: file.lastModified,
   }
 }
 
@@ -69,10 +72,20 @@ export async function openFileByPath(path: string): Promise<OpenedFile> {
   return tauriInvoke<OpenedFile>('open_file_by_path', { path })
 }
 
-export async function saveFile(path: string, content: string, encoding: string): Promise<void> {
+export async function reopenFileWithEncoding(path: string, encoding: string): Promise<OpenedFile> {
+  return tauriInvoke<OpenedFile>('reopen_file_with_encoding', { path, encoding })
+}
+
+export async function getFileMtime(path: string): Promise<number> {
+  if (!isTauri()) return 0
+  return tauriInvoke<number>('get_file_mtime', { path })
+}
+
+export async function saveFile(path: string, content: string, encoding: string): Promise<number> {
   if (isTauri()) {
-    await tauriInvoke<void>('save_file', { path, content, encoding })
+    return tauriInvoke<number>('save_file', { path, content, encoding })
   }
+  return Date.now()
 }
 
 export async function saveFileAs(
