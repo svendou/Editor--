@@ -181,10 +181,14 @@ fn main() {
             let p = Path::new(&arg);
             if p.is_file() {
                 Some(
-                    p.canonicalize()
-                        .unwrap_or_else(|_| p.to_path_buf())
-                        .to_string_lossy()
-                        .to_string(),
+                    {
+                        let s = p
+                            .canonicalize()
+                            .unwrap_or_else(|_| p.to_path_buf())
+                            .to_string_lossy()
+                            .to_string();
+                        s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+                    },
                 )
             } else {
                 None

@@ -3,18 +3,15 @@ import { createRoot } from 'react-dom/client'
 import {
   ChevronDown,
   ChevronUp,
-  FolderOpen,
-  Moon,
+  Eye,
+  MoreHorizontal,
   Plus,
-  Save,
   Search,
-  Sun,
-  WrapText,
-  Wrench,
   X,
 } from 'lucide-react'
 import { CodeEditor, type CursorInfo } from './components/CodeEditor'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
+import { renderMarkdown } from './lib/renderMarkdown'
 import {
   getStartupFiles,
   isMacOS,
@@ -28,7 +25,7 @@ import {
 } from './lib/tauri'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.1.16'
+const APP_VERSION = '0.1.17'
 const SESSION_KEY = 'notepad-session-v3'
 
 type Tab = {
@@ -104,6 +101,7 @@ function App() {
   const [wordWrap, setWordWrap] = useState(false)
   const [showFind, setShowFind] = useState(false)
   const [showTools, setShowTools] = useState(false)
+  const [showPreview, setShowPreview] = useState(false)
   const [findText, setFindText] = useState('')
   const [replaceText, setReplaceText] = useState('')
   const [matchCase, setMatchCase] = useState(false)
@@ -443,6 +441,9 @@ function App() {
       } else if (mod && e.key.toLowerCase() === 'w') {
         e.preventDefault()
         closeTab(current.id)
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'v') {
+        e.preventDefault()
+        setShowPreview((v) => !v)
       } else if (mod && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         setShowFind(true)
@@ -457,6 +458,11 @@ function App() {
   }, [closeTab, createTab, current.id, handleOpenFile, handleSave, handleSaveAs, mac, showFind, showTools])
 
   const lineCount = useMemo(() => (current.content.match(/\n/g) || []).length + 1, [current.content])
+  const isMarkdown = current.language === 'Markdown'
+  const previewHtml = useMemo(
+    () => (isMarkdown && showPreview ? renderMarkdown(current.content) : ''),
+    [current.content, isMarkdown, showPreview]
+  )
 
   return (
     <div className={dark ? 'app dark' : 'app'}>
@@ -508,16 +514,15 @@ function App() {
         </div>
 
         <div className="bar-actions">
-          <button className="icon-btn" title={`Open File (${mac ? '⌘O' : 'Ctrl+O'})`} onClick={() => void handleOpenFile()}>
-            <FolderOpen size={15} />
-          </button>
-          <button
-            className={'icon-btn ' + (current.dirty ? 'accent' : '')}
-            title={`Save (${mac ? '⌘S' : 'Ctrl+S'})`}
-            onClick={() => void handleSave()}
-          >
-            <Save size={15} />
-          </button>
+          {isMarkdown && (
+            <button
+              className={'icon-btn ' + (showPreview ? 'on' : '')}
+              title={`Markdown Preview (${mac ? '⇧⌘V' : 'Ctrl+Shift+V'})`}
+              onClick={() => setShowPreview((v) => !v)}
+            >
+              <Eye size={15} />
+            </button>
+          )}
           <button
             className={'icon-btn ' + (showFind ? 'on' : '')}
             title={`Find & Replace (${mac ? '⌘F' : 'Ctrl+F'})`}
@@ -526,50 +531,56 @@ function App() {
               setTimeout(() => findInputRef.current?.focus(), 0)
             }}
           >
-            <Search size={15} />
-          </button>
-          <button
-            className={'icon-btn ' + (wordWrap ? 'on' : '')}
-            title={wordWrap ? 'Word Wrap: On' : 'Word Wrap: Off'}
-            onClick={() => setWordWrap((v) => !v)}
-          >
-            <WrapText size={15} />
+            <Search size={14} />
           </button>
 
           <div className="tools-wrap" ref={toolsRef}>
             <button
               className={'icon-btn ' + (showTools ? 'on' : '')}
-              title="Text Tools & More"
+              title="Menu"
               onClick={() => setShowTools((v) => !v)}
             >
-              <Wrench size={14} />
+              <MoreHorizontal size={16} />
             </button>
             {showTools && (
               <div className="popover glass-float">
-                <button onClick={() => runTool('formatJson')}>Format JSON</button>
-                <button onClick={() => runTool('minifyJson')}>Minify JSON</button>
+                <button onClick={() => { setShowTools(false); void handleOpenFile() }}>
+                  <span>Open File…</span><kbd>{mac ? '⌘O' : 'Ctrl+O'}</kbd>
+                </button>
+                <button onClick={() => { setShowTools(false); void handleSave() }}>
+                  <span>Save</span><kbd>{mac ? '⌘S' : 'Ctrl+S'}</kbd>
+                </button>
+                <button onClick={() => void handleSaveAs()}>
+                  <span>Save As…</span><kbd>{mac ? '⇧⌘S' : 'Ctrl+Shift+S'}</kbd>
+                </button>
                 <div className="pop-sep" />
-                <button onClick={() => runTool('sort')}>Sort Lines (A → Z)</button>
-                <button onClick={() => runTool('dedupe')}>Remove Duplicate Lines</button>
-                <button onClick={() => runTool('removeEmpty')}>Remove Empty Lines</button>
-                <button onClick={() => runTool('trim')}>Trim Trailing Spaces</button>
+                {isMarkdown && (
+                  <button onClick={() => { setShowPreview((v) => !v); setShowTools(false) }}>
+                    <span>Markdown Preview</span><em>{showPreview ? 'On' : 'Off'}</em>
+                  </button>
+                )}
+                <button onClick={() => { setWordWrap((v) => !v); setShowTools(false) }}>
+                  <span>Word Wrap</span><em>{wordWrap ? 'On' : 'Off'}</em>
+                </button>
+                <button onClick={() => { setDark((v) => !v); setShowTools(false) }}>
+                  <span>Appearance</span><em>{dark ? 'Dark' : 'Light'}</em>
+                </button>
                 <div className="pop-sep" />
-                <button onClick={() => runTool('upper')}>Convert to UPPERCASE</button>
-                <button onClick={() => runTool('lower')}>Convert to lowercase</button>
+                <button onClick={() => runTool('formatJson')}><span>Format JSON</span></button>
+                <button onClick={() => runTool('minifyJson')}><span>Minify JSON</span></button>
+                <button onClick={() => runTool('sort')}><span>Sort Lines (A → Z)</span></button>
+                <button onClick={() => runTool('dedupe')}><span>Remove Duplicate Lines</span></button>
+                <button onClick={() => runTool('removeEmpty')}><span>Remove Empty Lines</span></button>
+                <button onClick={() => runTool('trim')}><span>Trim Trailing Spaces</span></button>
+                <button onClick={() => runTool('upper')}><span>UPPERCASE</span></button>
+                <button onClick={() => runTool('lower')}><span>lowercase</span></button>
                 <div className="pop-sep" />
-                <button onClick={() => void handleSaveAs()}>Save As…</button>
-                <button onClick={() => void handleCheckUpdates()}>Check for Updates (v{APP_VERSION})</button>
+                <button onClick={() => void handleCheckUpdates()}>
+                  <span>Check for Updates</span><em>v{APP_VERSION}</em>
+                </button>
               </div>
             )}
           </div>
-
-          <button
-            className="icon-btn"
-            title={dark ? 'Light Mode' : 'Dark Mode'}
-            onClick={() => setDark((v) => !v)}
-          >
-            {dark ? <Sun size={15} /> : <Moon size={15} />}
-          </button>
         </div>
       </header>
 
@@ -640,6 +651,12 @@ function App() {
           onChange={handleEditorChange}
           onCursorChange={setCursor}
         />
+        {isMarkdown && showPreview && (
+          <aside
+            className="md-preview"
+            dangerouslySetInnerHTML={{ __html: previewHtml }}
+          />
+        )}
       </main>
 
       {/* Ultra-slim single-line status bar */}

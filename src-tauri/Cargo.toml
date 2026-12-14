@@ -1,6 +1,6 @@
 [package]
 name = "notepad"
-version = "0.1.16"
+version = "0.1.17"
 description = "NotePad cross-platform editor"
 authors = ["svendou"]
 edition = "2021"
