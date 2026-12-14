@@ -1,7 +1,7 @@
 [package]
-name = "liquidpad"
+name = "notepad"
 version = "0.1.0"
-description = "LiquidPad cross-platform editor"
+description = "NotePad cross-platform editor"
 authors = ["svendou"]
 edition = "2021"
 [build-dependencies]
