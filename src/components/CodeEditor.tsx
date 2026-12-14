@@ -1,0 +1,229 @@
+import { useEffect, useRef } from 'react'
+import { basicSetup } from 'codemirror'
+import { EditorView, keymap } from '@codemirror/view'
+import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { indentWithTab } from '@codemirror/commands'
+import { tags } from '@lezer/highlight'
+import { getLanguageExtension } from '../lib/detectLanguage'
+
+export interface CursorInfo {
+  line: number
+  col: number
+  selected: number
+}
+
+interface CodeEditorProps {
+  tabId: string
+  value: string
+  language: string
+  dark: boolean
+  wordWrap: boolean
+  selectionRange: { from: number; to: number } | null
+  onChange: (value: string) => void
+  onCursorChange: (info: CursorInfo) => void
+}
+
+const darkHighlight = HighlightStyle.define([
+  { tag: [tags.keyword, tags.controlKeyword, tags.moduleKeyword], color: '#9ecbff' },
+  { tag: [tags.string, tags.special(tags.string)], color: '#a5e6ba' },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: '#f6bd60' },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: '#6b778c', fontStyle: 'italic' },
+  { tag: [tags.function(tags.variableName), tags.definition(tags.function(tags.variableName))], color: '#c4b5fd' },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: '#7dd3fc' },
+  { tag: [tags.propertyName, tags.attributeName], color: '#93c5fd' },
+  { tag: [tags.tagName], color: '#f9a8d4' },
+  { tag: [tags.operator, tags.punctuation], color: '#94a3b8' },
+  { tag: [tags.heading], color: '#93c5fd', fontWeight: '700' },
+])
+
+const lightHighlight = HighlightStyle.define([
+  { tag: [tags.keyword, tags.controlKeyword, tags.moduleKeyword], color: '#1d4ed8' },
+  { tag: [tags.string, tags.special(tags.string)], color: '#15803d' },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: '#b45309' },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: '#64748b', fontStyle: 'italic' },
+  { tag: [tags.function(tags.variableName), tags.definition(tags.function(tags.variableName))], color: '#6d28d9' },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: '#0369a1' },
+  { tag: [tags.propertyName, tags.attributeName], color: '#2563eb' },
+  { tag: [tags.tagName], color: '#be185d' },
+  { tag: [tags.operator, tags.punctuation], color: '#475569' },
+  { tag: [tags.heading], color: '#1e40af', fontWeight: '700' },
+])
+
+function createThemeExtension(dark: boolean): Extension {
+  return [
+    EditorView.theme(
+      {
+        '&': {
+          height: '100%',
+          backgroundColor: 'transparent',
+          color: dark ? '#dde4f0' : '#1f2937',
+          fontSize: '13.5px',
+        },
+        '.cm-scroller': {
+          fontFamily: "'SF Mono', 'JetBrains Mono', Menlo, Consolas, ui-monospace, monospace",
+          lineHeight: '1.65',
+          overflow: 'auto',
+        },
+        '.cm-content': {
+          padding: '16px 20px 40px 10px',
+          caretColor: dark ? '#8ec9ff' : '#2563eb',
+        },
+        '.cm-gutters': {
+          backgroundColor: 'transparent',
+          color: dark ? '#5c687e' : '#8592a6',
+          borderRight: dark ? '1px solid rgba(255,255,255,0.06)' : '1px solid rgba(15,23,42,0.06)',
+          paddingLeft: '8px',
+          paddingRight: '6px',
+        },
+        '.cm-activeLineGutter': {
+          backgroundColor: 'transparent',
+          color: dark ? '#b8c7e0' : '#1e293b',
+        },
+        '.cm-activeLine': {
+          backgroundColor: dark ? 'rgba(255,255,255,0.035)' : 'rgba(37,99,235,0.045)',
+        },
+        '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': {
+          backgroundColor: dark ? 'rgba(116,178,255,0.24)' : 'rgba(59,130,246,0.2)',
+        },
+        '.cm-cursor': {
+          borderLeftColor: dark ? '#8ec9ff' : '#2563eb',
+          borderLeftWidth: '2px',
+        },
+        '.cm-foldPlaceholder': {
+          backgroundColor: dark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
+          border: 'none',
+          color: dark ? '#9fb3d1' : '#475569',
+          borderRadius: '4px',
+          padding: '0 6px',
+        },
+      },
+      { dark }
+    ),
+    syntaxHighlighting(dark ? darkHighlight : lightHighlight),
+  ]
+}
+
+export function CodeEditor({
+  tabId,
+  value,
+  language,
+  dark,
+  wordWrap,
+  selectionRange,
+  onChange,
+  onCursorChange,
+}: CodeEditorProps) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  const viewRef = useRef<EditorView | null>(null)
+  const langComp = useRef(new Compartment())
+  const themeComp = useRef(new Compartment())
+  const wrapComp = useRef(new Compartment())
+  const onChangeRef = useRef(onChange)
+  const onCursorRef = useRef(onCursorChange)
+  const activeTabRef = useRef(tabId)
+
+  onChangeRef.current = onChange
+  onCursorRef.current = onCursorChange
+
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+
+    const updateListener = EditorView.updateListener.of((update) => {
+      if (update.docChanged) {
+        onChangeRef.current(update.state.doc.toString())
+      }
+      if (update.selectionSet || update.docChanged) {
+        const sel = update.state.selection.main
+        const line = update.state.doc.lineAt(sel.head)
+        onCursorRef.current({
+          line: line.number,
+          col: sel.head - line.from + 1,
+          selected: Math.abs(sel.to - sel.from),
+        })
+      }
+    })
+
+    const state = EditorState.create({
+      doc: value,
+      extensions: [
+        basicSetup,
+        keymap.of([indentWithTab]),
+        langComp.current.of(getLanguageExtension(language)),
+        themeComp.current.of(createThemeExtension(dark)),
+        wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),
+        updateListener,
+      ],
+    })
+
+    const view = new EditorView({ state, parent: host })
+    viewRef.current = view
+
+    return () => {
+      view.destroy()
+      viewRef.current = null
+    }
+    // Mount once per editor host
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    const currentDoc = view.state.doc.toString()
+    if (activeTabRef.current !== tabId) {
+      activeTabRef.current = tabId
+      view.dispatch({
+        changes: { from: 0, to: currentDoc.length, insert: value },
+        selection: { anchor: 0 },
+      })
+      const line = view.state.doc.lineAt(0)
+      onCursorRef.current({ line: line.number, col: 1, selected: 0 })
+      return
+    }
+    if (currentDoc !== value) {
+      view.dispatch({
+        changes: { from: 0, to: currentDoc.length, insert: value },
+      })
+    }
+  }, [tabId, value])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: langComp.current.reconfigure(getLanguageExtension(language)),
+    })
+  }, [language])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: themeComp.current.reconfigure(createThemeExtension(dark)),
+    })
+  }, [dark])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: wrapComp.current.reconfigure(wordWrap ? EditorView.lineWrapping : []),
+    })
+  }, [wordWrap])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view || !selectionRange) return
+    const max = view.state.doc.length
+    const from = Math.max(0, Math.min(selectionRange.from, max))
+    const to = Math.max(from, Math.min(selectionRange.to, max))
+    view.dispatch({
+      selection: { anchor: from, head: to },
+      effects: EditorView.scrollIntoView(from, { y: 'center' }),
+    })
+  }, [selectionRange])
+
+  return <div ref={hostRef} className="cm-host" />
+}

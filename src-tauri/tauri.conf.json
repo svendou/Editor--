@@ -1,1 +1,45 @@
-{"$schema":"https://schema.tauri.app/config/2","productName":"NotePad","version":"0.1.0","identifier":"com.svendou.notepad","build":{"beforeDevCommand":"npm run dev","devUrl":"http://localhost:1420","beforeBuildCommand":"npm run build","frontendDist":"../dist"},"app":{"windows":[{"title":"NotePad","width":1280,"height":820,"minWidth":960,"minHeight":620,"decorations":true,"transparent":true}],"security":{"csp":null}},"bundle":{"active":true,"targets":"all","icon":["icons/icon.png","icons/icon.ico"],"windows":{"nsis":{"installMode":"perMachine","displayLanguageSelector":false},"wix":{"installMode":"perMachine"}}}}
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "NotePad",
+  "version": "0.1.10",
+  "identifier": "com.svendou.notepad",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "NotePad",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 580,
+        "decorations": true,
+        "transparent": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "displayLanguageSelector": false
+      },
+      "wix": {
+        "installMode": "perMachine"
+      }
+    }
+  }
+}

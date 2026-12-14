@@ -1,2 +1,161 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-fn main() { tauri::Builder::default().plugin(tauri_plugin_dialog::init()).run(tauri::generate_context!()).expect("error while running LiquidPad"); }
+
+use serde::Serialize;
+use std::path::Path;
+use tauri_plugin_dialog::DialogExt;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenedFile {
+    path: String,
+    name: String,
+    content: String,
+    encoding: String,
+    line_ending: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedFile {
+    path: String,
+    name: String,
+}
+
+fn read_file_internal(path: &Path) -> Result<OpenedFile, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("Failed to read file: {e}"))?;
+    let (encoding, raw_text) = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        (
+            "UTF-8 BOM".to_string(),
+            String::from_utf8_lossy(&bytes[3..]).into_owned(),
+        )
+    } else {
+        match String::from_utf8(bytes.clone()) {
+            Ok(s) => ("UTF-8".to_string(), s),
+            Err(_) => (
+                "UTF-8 (Lossy)".to_string(),
+                String::from_utf8_lossy(&bytes).into_owned(),
+            ),
+        }
+    };
+
+    let line_ending = if raw_text.contains("\r\n") {
+        "CRLF"
+    } else if raw_text.contains('\r') {
+        "CR"
+    } else {
+        "LF"
+    }
+    .to_string();
+
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Untitled".to_string());
+
+    Ok(OpenedFile {
+        path: path.to_string_lossy().to_string(),
+        name,
+        content: raw_text,
+        encoding,
+        line_ending,
+    })
+}
+
+fn write_file_internal(path: &Path, content: &str, encoding: &str) -> Result<(), String> {
+    let mut data: Vec<u8> = Vec::with_capacity(content.len() + 3);
+    if encoding == "UTF-8 BOM" {
+        data.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+    }
+    data.extend_from_slice(content.as_bytes());
+    std::fs::write(path, data).map_err(|e| format!("Failed to write file: {e}"))
+}
+
+#[tauri::command]
+async fn pick_and_open_file(app: tauri::AppHandle) -> Result<Option<OpenedFile>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog().file().pick_file(move |file_path| {
+        let _ = tx.send(file_path);
+    });
+    let picked = rx.recv().map_err(|e| e.to_string())?;
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path = file_path.into_path().map_err(|e| e.to_string())?;
+    read_file_internal(&path).map(Some)
+}
+
+#[tauri::command]
+async fn open_file_by_path(path: String) -> Result<OpenedFile, String> {
+    read_file_internal(Path::new(&path))
+}
+
+#[tauri::command]
+async fn save_file(path: String, content: String, encoding: Option<String>) -> Result<(), String> {
+    let enc = encoding.as_deref().unwrap_or("UTF-8");
+    write_file_internal(Path::new(&path), &content, enc)
+}
+
+#[tauri::command]
+async fn save_file_as(
+    app: tauri::AppHandle,
+    default_name: Option<String>,
+    content: String,
+    encoding: Option<String>,
+) -> Result<Option<SavedFile>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut builder = app.dialog().file();
+    if let Some(name) = default_name {
+        if !name.is_empty() {
+            builder = builder.set_file_name(&name);
+        }
+    }
+    builder.save_file(move |file_path| {
+        let _ = tx.send(file_path);
+    });
+    let picked = rx.recv().map_err(|e| e.to_string())?;
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path = file_path.into_path().map_err(|e| e.to_string())?;
+    let enc = encoding.as_deref().unwrap_or("UTF-8");
+    write_file_internal(&path, &content, enc)?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Untitled".to_string());
+    Ok(Some(SavedFile {
+        path: path.to_string_lossy().to_string(),
+        name,
+    }))
+}
+
+#[tauri::command]
+async fn open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Unsupported URL scheme".to_string());
+    }
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(&url).spawn();
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "start", "", &url])
+        .spawn();
+    #[cfg(target_os = "linux")]
+    let status = std::process::Command::new("xdg-open").arg(&url).spawn();
+
+    status.map(|_| ()).map_err(|e| e.to_string())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            pick_and_open_file,
+            open_file_by_path,
+            save_file,
+            save_file_as,
+            open_external_url,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running NotePad");
+}
