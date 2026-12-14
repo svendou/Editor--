@@ -1,8 +1,8 @@
 cask "notepad" do
-  version "0.1.7"
+  version "0.1.8"
   sha256 :no_check
 
-  url "https://github.com/svendou/NotepadForMac/releases/download/v0.1.7/NotePad_0.1.0_aarch64.dmg"
+  url "https://github.com/svendou/NotepadForMac/releases/download/v0.1.8/NotePad_0.1.0_aarch64.dmg"
   name "NotePad"
   desc "Lightweight cross-platform text and code editor"
   homepage "https://github.com/svendou/NotepadForMac"

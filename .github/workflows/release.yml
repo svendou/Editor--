@@ -51,7 +51,14 @@ jobs:
           name: NotePad ${{ github.ref_name }}
           draft: false
           prerelease: false
-          generate_release_notes: true\n          body: |\n            ## NotePad ${{ github.ref_name }}\n\n            - 跨平台 NotePad 文本与代码编辑器\n            - macOS 仅提供 Apple Silicon（M 系列）构建\n            - Windows 安装到 C:\\Program Files\\NotePad，支持覆盖升级\n            - Linux 提供 AppImage、deb 和 rpm
+          generate_release_notes: true
+          body: |
+            ## NotePad ${{ github.ref_name }}
+
+            - 跨平台 NotePad 文本与代码编辑器
+            - macOS 仅提供 Apple Silicon（M 系列）构建
+            - Windows 安装到 C:\Program Files\NotePad，支持覆盖升级
+            - Linux 提供 AppImage、deb 和 rpm
           files: |
             release-assets/**/*.dmg
             release-assets/**/*.app.tar.gz
