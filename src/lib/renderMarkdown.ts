@@ -9,21 +9,20 @@ function escapeHtml(text: string): string {
 
 function renderInline(raw: string): string {
   let s = escapeHtml(raw)
-  // Inline code first using placeholders so inner symbols are untouched
   const codes: string[] = []
   s = s.replace(/`([^`]+)`/g, (_m, code: string) => {
     const idx = codes.push(`<code>${code}</code>`) - 1
     return `\u0000CODE${idx}\u0000`
   })
-  // Links [text](url)
-  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-  // Bold + italic
+  s = s.replace(
+    /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
+  )
   s = s.replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>')
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>')
   s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>')
   s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>')
-  // Restore inline code
   s = s.replace(/\u0000CODE(\d+)\u0000/g, (_m, i: string) => codes[Number(i)] ?? '')
   return s
 }
@@ -35,6 +34,73 @@ function splitTableRow(line: string): string[] {
     .replace(/\|$/, '')
     .split('|')
     .map((cell) => cell.trim())
+}
+
+interface ListMatch {
+  indent: number
+  ordered: boolean
+  text: string
+}
+
+function parseListLine(line: string): ListMatch | null {
+  const ul = line.match(/^(\s*)[-*+]\s+(.*)$/)
+  if (ul) {
+    return { indent: ul[1].replace(/\t/g, '  ').length, ordered: false, text: ul[2] }
+  }
+  const ol = line.match(/^(\s*)\d+\.\s+(.*)$/)
+  if (ol) {
+    return { indent: ol[1].replace(/\t/g, '  ').length, ordered: true, text: ol[2] }
+  }
+  return null
+}
+
+function renderListBlock(lines: string[], startIndex: number): { html: string; nextIndex: number } {
+  const first = parseListLine(lines[startIndex])!
+  const baseIndent = first.indent
+  const tag = first.ordered ? 'ol' : 'ul'
+  const items: string[] = []
+  let i = startIndex
+
+  while (i < lines.length) {
+    const parsed = parseListLine(lines[i])
+    if (!parsed) break
+    if (parsed.indent < baseIndent) break
+    if (parsed.indent > baseIndent) {
+      // Attach nested list to previous <li>
+      const nested = renderListBlock(lines, i)
+      if (items.length > 0) {
+        items[items.length - 1] = items[items.length - 1].replace(/<\/li>$/, `${nested.html}</li>`)
+      } else {
+        items.push(`<li>${nested.html}</li>`)
+      }
+      i = nested.nextIndex
+      continue
+    }
+    if (parsed.ordered !== first.ordered) break
+
+    const task = !parsed.ordered ? parsed.text.match(/^\[([ xX])\]\s+(.*)$/) : null
+    if (task) {
+      const checked = task[1].toLowerCase() === 'x' ? 'checked' : ''
+      items.push(`<li class="task"><input type="checkbox" disabled ${checked} /> ${renderInline(task[2])}</li>`)
+    } else {
+      items.push(`<li>${renderInline(parsed.text)}</li>`)
+    }
+    i += 1
+
+    // Absorb continuation lines or immediately nested sublists
+    while (i < lines.length) {
+      const nextParsed = parseListLine(lines[i])
+      if (nextParsed && nextParsed.indent > baseIndent) {
+        const nested = renderListBlock(lines, i)
+        items[items.length - 1] = items[items.length - 1].replace(/<\/li>$/, `${nested.html}</li>`)
+        i = nested.nextIndex
+      } else {
+        break
+      }
+    }
+  }
+
+  return { html: `<${tag}>${items.join('')}</${tag}>`, nextIndex: i }
 }
 
 export function renderMarkdown(md: string): string {
@@ -60,7 +126,6 @@ export function renderMarkdown(md: string): string {
       continue
     }
 
-    // Blank line
     if (!line.trim()) {
       i += 1
       continue
@@ -82,7 +147,7 @@ export function renderMarkdown(md: string): string {
       continue
     }
 
-    // Markdown Table (header row + separator row |---|---|)
+    // GFM Table
     if (
       line.includes('|') &&
       i + 1 < lines.length &&
@@ -114,32 +179,11 @@ export function renderMarkdown(md: string): string {
       continue
     }
 
-    // Unordered list
-    if (/^\s*[-*+]\s+/.test(line)) {
-      const items: string[] = []
-      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
-        const text = lines[i].replace(/^\s*[-*+]\s+/, '')
-        const task = text.match(/^\[([ xX])\]\s+(.*)$/)
-        if (task) {
-          const checked = task[1].toLowerCase() === 'x' ? 'checked' : ''
-          items.push(`<li class="task"><input type="checkbox" disabled ${checked} /> ${renderInline(task[2])}</li>`)
-        } else {
-          items.push(`<li>${renderInline(text)}</li>`)
-        }
-        i += 1
-      }
-      out.push(`<ul>${items.join('')}</ul>`)
-      continue
-    }
-
-    // Ordered list
-    if (/^\s*\d+\.\s+/.test(line)) {
-      const items: string[] = []
-      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-        items.push(`<li>${renderInline(lines[i].replace(/^\s*\d+\.\s+/, ''))}</li>`)
-        i += 1
-      }
-      out.push(`<ol>${items.join('')}</ol>`)
+    // Nested unordered / ordered lists
+    if (parseListLine(line)) {
+      const list = renderListBlock(lines, i)
+      out.push(list.html)
+      i = list.nextIndex
       continue
     }
 
@@ -148,7 +192,8 @@ export function renderMarkdown(md: string): string {
     while (
       i < lines.length &&
       lines[i].trim() !== '' &&
-      !/^(#{1,6}\s|```|\s*[-*+]\s|\s*\d+\.\s|\s*>\s?|\s*(?:---|\*\*\*|___)\s*$)/.test(lines[i])
+      !/^(#{1,6}\s|```|\s*>\s?|\s*(?:---|\*\*\*|___)\s*$)/.test(lines[i]) &&
+      !parseListLine(lines[i])
     ) {
       pLines.push(renderInline(lines[i]))
       i += 1

@@ -5,9 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Eye,
   Minus,
-  MoreHorizontal,
   Plus,
   Search,
   Square,
@@ -17,6 +15,7 @@ import { CodeEditor, type CursorInfo } from './components/CodeEditor'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
 import { I18N, type Locale } from './lib/i18n'
 import { renderMarkdown } from './lib/renderMarkdown'
+import { formatPythonDict, jsonToPythonDict, minifyPythonDict, pythonDictToJson } from './lib/pythonDict'
 import {
   closeWindow,
   downloadAndInstallUpdate,
@@ -36,9 +35,12 @@ import {
 } from './lib/tauri'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.1.19'
+const APP_VERSION = '0.1.20'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
+
+type MdViewMode = 'edit' | 'split' | 'preview'
+type MenuKey = 'file' | 'edit' | 'view' | 'help' | null
 
 type Tab = {
   id: string
@@ -118,8 +120,8 @@ function App() {
   const [dark, setDark] = useState(true)
   const [wordWrap, setWordWrap] = useState(false)
   const [showFind, setShowFind] = useState(false)
-  const [showTools, setShowTools] = useState(false)
-  const [showPreview, setShowPreview] = useState(false)
+  const [openMenu, setOpenMenu] = useState<MenuKey>(null)
+  const [mdMode, setMdMode] = useState<MdViewMode>('edit')
   const [showLangMenu, setShowLangMenu] = useState(false)
   const [updateInfo, setUpdateInfo] = useState<{
     tag: string
@@ -137,7 +139,7 @@ function App() {
   const [cursor, setCursor] = useState<CursorInfo>({ line: 1, col: 1, selected: 0 })
   const [toast, setToast] = useState('')
   const findInputRef = useRef<HTMLInputElement>(null)
-  const toolsRef = useRef<HTMLDivElement>(null)
+  const menubarRef = useRef<HTMLDivElement>(null)
   const langMenuRef = useRef<HTMLDivElement>(null)
   const toastTimer = useRef<number | null>(null)
 
@@ -168,10 +170,10 @@ function App() {
   }, [current.dirty, current.name])
 
   useEffect(() => {
-    if (!showTools && !showLangMenu) return
+    if (!openMenu && !showLangMenu) return
     const onDocClick = (e: MouseEvent) => {
-      if (showTools && toolsRef.current && !toolsRef.current.contains(e.target as Node)) {
-        setShowTools(false)
+      if (openMenu && menubarRef.current && !menubarRef.current.contains(e.target as Node)) {
+        setOpenMenu(null)
       }
       if (showLangMenu && langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
         setShowLangMenu(false)
@@ -179,7 +181,7 @@ function App() {
     }
     document.addEventListener('mousedown', onDocClick)
     return () => document.removeEventListener('mousedown', onDocClick)
-  }, [showTools, showLangMenu])
+  }, [openMenu, showLangMenu])
 
   const updateCurrent = useCallback(
     (patch: Partial<Tab>) => {
@@ -189,6 +191,7 @@ function App() {
   )
 
   const createTab = useCallback(() => {
+    setOpenMenu(null)
     const nextTab = makeEmptyTab(tabs.length + 1, t.untitled)
     setTabs((prev) => [...prev, nextTab])
     setActive(nextTab.id)
@@ -196,6 +199,7 @@ function App() {
 
   const closeTab = useCallback(
     (id: string) => {
+      setOpenMenu(null)
       setTabs((prev) => {
         const next = prev.filter((tab) => tab.id !== id)
         if (next.length === 0) {
@@ -269,6 +273,7 @@ function App() {
   }, [notify, openOpenedFile, t])
 
   const handleOpenFile = useCallback(async () => {
+    setOpenMenu(null)
     try {
       const opened = await pickAndOpenFile()
       if (!opened) return
@@ -279,7 +284,7 @@ function App() {
   }, [notify, openOpenedFile, t])
 
   const handleSaveAs = useCallback(async () => {
-    setShowTools(false)
+    setOpenMenu(null)
     try {
       const saved = await saveFileAs(current.name, current.content, current.encoding)
       if (!saved) return
@@ -299,6 +304,7 @@ function App() {
   }, [current, notify, t, updateCurrent])
 
   const handleSave = useCallback(async () => {
+    setOpenMenu(null)
     try {
       if (current.path && isTauri()) {
         await saveFile(current.path, current.content, current.encoding)
@@ -363,7 +369,6 @@ function App() {
         notify(msg)
       } catch (err) {
         notify(t.updateFailed(err instanceof Error ? err.message : String(err)))
-        await openExternalUrl(updateInfo.url)
       } finally {
         setUpdating(false)
       }
@@ -373,7 +378,7 @@ function App() {
   }, [notify, t, updateInfo, updating])
 
   const handleCheckUpdates = useCallback(async () => {
-    setShowTools(false)
+    setOpenMenu(null)
     notify(t.checkingUpdates)
     try {
       const info = await fetchLatestRelease()
@@ -389,8 +394,8 @@ function App() {
   }, [fetchLatestRelease, notify, t])
 
   const runTool = useCallback(
-    (action: 'formatJson' | 'minifyJson' | 'sort' | 'dedupe' | 'removeEmpty' | 'trim' | 'upper' | 'lower') => {
-      setShowTools(false)
+    (action: 'formatJson' | 'minifyJson' | 'formatPyDict' | 'minifyPyDict' | 'pyToJson' | 'jsonToPy' | 'sort' | 'dedupe' | 'removeEmpty' | 'trim' | 'upper' | 'lower') => {
+      setOpenMenu(null)
       const eol = current.lineEnding === 'CRLF' ? '\r\n' : '\n'
       const lines = current.content.split(/\r\n|\r|\n/)
       try {
@@ -406,6 +411,26 @@ function App() {
             next = JSON.stringify(JSON.parse(current.content))
             updateCurrent({ content: next, dirty: true, language: 'JSON' })
             notify(t.minifiedJson)
+            return
+          case 'formatPyDict':
+            next = formatPythonDict(current.content)
+            updateCurrent({ content: next, dirty: true, language: 'Python' })
+            notify(t.formattedPyDict)
+            return
+          case 'minifyPyDict':
+            next = minifyPythonDict(current.content)
+            updateCurrent({ content: next, dirty: true, language: 'Python' })
+            notify(t.minifiedPyDict)
+            return
+          case 'pyToJson':
+            next = pythonDictToJson(current.content)
+            updateCurrent({ content: next, dirty: true, language: 'JSON' })
+            notify(t.convertedToJson)
+            return
+          case 'jsonToPy':
+            next = jsonToPythonDict(current.content)
+            updateCurrent({ content: next, dirty: true, language: 'Python' })
+            notify(t.convertedToPyDict)
             return
           case 'sort':
             next = [...lines].sort((a, b) => a.localeCompare(b)).join(eol)
@@ -439,7 +464,8 @@ function App() {
         updateCurrent({ content: next, dirty: true })
         notify(msg)
       } catch {
-        notify(t.invalidJson)
+        const isPy = action === 'formatPyDict' || action === 'minifyPyDict' || action === 'pyToJson'
+        notify(isPy ? t.invalidPyDict : t.invalidJson)
       }
     },
     [current.content, current.lineEnding, notify, t, updateCurrent]
@@ -525,31 +551,34 @@ function App() {
         closeTab(current.id)
       } else if (mod && e.shiftKey && e.key.toLowerCase() === 'v') {
         e.preventDefault()
-        setShowPreview((v) => !v)
+        setMdMode((m) => (m === 'edit' ? 'split' : m === 'split' ? 'preview' : 'edit'))
       } else if (mod && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         setShowFind(true)
         setTimeout(() => findInputRef.current?.focus(), 0)
       } else if (e.key === 'Escape') {
         if (showFind) setShowFind(false)
-        if (showTools) setShowTools(false)
+        if (openMenu) setOpenMenu(null)
         if (showLangMenu) setShowLangMenu(false)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [closeTab, createTab, current.id, handleOpenFile, handleSave, handleSaveAs, mac, showFind, showLangMenu, showTools])
+  }, [closeTab, createTab, current.id, handleOpenFile, handleSave, handleSaveAs, mac, openMenu, showFind, showLangMenu])
 
   const lineCount = useMemo(() => (current.content.match(/\n/g) || []).length + 1, [current.content])
   const isMarkdown = current.language === 'Markdown'
+  const showEditorPane = !isMarkdown || mdMode !== 'preview'
+  const showPreviewPane = isMarkdown && mdMode !== 'edit'
   const previewHtml = useMemo(
-    () => (isMarkdown && showPreview ? renderMarkdown(current.content) : ''),
-    [current.content, isMarkdown, showPreview]
+    () => (showPreviewPane ? renderMarkdown(current.content) : ''),
+    [current.content, showPreviewPane]
   )
   const displayLang = (lang: string) => (lang === 'Plain Text' ? t.plainText : lang)
 
   return (
     <div className={dark ? 'app dark' : 'app'}>
+      {/* Row 1: Unified borderless Tab Bar & Window Controls */}
       <header
         className="tabstrip"
         onMouseDown={(e) => {
@@ -616,79 +645,6 @@ function App() {
           </button>
         </div>
 
-        <div className="bar-actions">
-          {isMarkdown && (
-            <button
-              className={'icon-btn ' + (showPreview ? 'on' : '')}
-              title={`${t.mdPreview} (${mac ? '⇧⌘V' : 'Ctrl+Shift+V'})`}
-              onClick={() => setShowPreview((v) => !v)}
-            >
-              <Eye size={15} />
-            </button>
-          )}
-          <button
-            className={'icon-btn ' + (showFind ? 'on' : '')}
-            title={`${t.findReplace} (${mac ? '⌘F' : 'Ctrl+F'})`}
-            onClick={() => {
-              setShowFind((v) => !v)
-              setTimeout(() => findInputRef.current?.focus(), 0)
-            }}
-          >
-            <Search size={14} />
-          </button>
-
-          <div className="tools-wrap" ref={toolsRef}>
-            <button
-              className={'icon-btn ' + (showTools ? 'on' : '')}
-              title={t.menu}
-              onClick={() => setShowTools((v) => !v)}
-            >
-              <MoreHorizontal size={16} />
-            </button>
-            {showTools && (
-              <div className="popover glass-float">
-                <button onClick={() => { setShowTools(false); void handleOpenFile() }}>
-                  <span>{t.openFile}</span><kbd>{mac ? '⌘O' : 'Ctrl+O'}</kbd>
-                </button>
-                <button onClick={() => { setShowTools(false); void handleSave() }}>
-                  <span>{t.save}</span><kbd>{mac ? '⌘S' : 'Ctrl+S'}</kbd>
-                </button>
-                <button onClick={() => void handleSaveAs()}>
-                  <span>{t.saveAs}</span><kbd>{mac ? '⇧⌘S' : 'Ctrl+Shift+S'}</kbd>
-                </button>
-                <div className="pop-sep" />
-                {isMarkdown && (
-                  <button onClick={() => { setShowPreview((v) => !v); setShowTools(false) }}>
-                    <span>{t.mdPreview}</span><em>{showPreview ? t.on : t.off}</em>
-                  </button>
-                )}
-                <button onClick={() => { setWordWrap((v) => !v); setShowTools(false) }}>
-                  <span>{t.wordWrap}</span><em>{wordWrap ? t.on : t.off}</em>
-                </button>
-                <button onClick={() => { setDark((v) => !v); setShowTools(false) }}>
-                  <span>{t.appearance}</span><em>{dark ? t.dark : t.light}</em>
-                </button>
-                <button onClick={() => { setLocale((l) => (l === 'zh' ? 'en' : 'zh')); setShowTools(false) }}>
-                  <span>{t.uiLang}</span><em>{locale === 'zh' ? '中文' : 'English'}</em>
-                </button>
-                <div className="pop-sep" />
-                <button onClick={() => runTool('formatJson')}><span>{t.formatJson}</span></button>
-                <button onClick={() => runTool('minifyJson')}><span>{t.minifyJson}</span></button>
-                <button onClick={() => runTool('sort')}><span>{t.sortLines}</span></button>
-                <button onClick={() => runTool('dedupe')}><span>{t.dedupeLines}</span></button>
-                <button onClick={() => runTool('removeEmpty')}><span>{t.removeEmpty}</span></button>
-                <button onClick={() => runTool('trim')}><span>{t.trimSpaces}</span></button>
-                <button onClick={() => runTool('upper')}><span>{t.upper}</span></button>
-                <button onClick={() => runTool('lower')}><span>{t.lower}</span></button>
-                <div className="pop-sep" />
-                <button onClick={() => void handleCheckUpdates()}>
-                  <span>{t.checkUpdates}</span><em>v{APP_VERSION}</em>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
         {isTauri() && (
           <div className="win-controls">
             <button className="win-btn" title={t.minimize} onClick={() => void minimizeWindow()}>
@@ -704,6 +660,148 @@ function App() {
         )}
       </header>
 
+      {/* Row 2: Slim Menu Strip (File / Edit / View / Help + 3-mode Markdown switch + Find) */}
+      <nav className="menubar" ref={menubarRef}>
+        <div className="menu-group">
+          <div className="menu-item-wrap">
+            <button
+              className={'menu-btn ' + (openMenu === 'file' ? 'open' : '')}
+              onClick={() => setOpenMenu((m) => (m === 'file' ? null : 'file'))}
+              onMouseEnter={() => { if (openMenu) setOpenMenu('file') }}
+            >
+              {t.menuFile}
+            </button>
+            {openMenu === 'file' && (
+              <div className="menu-dropdown glass-float">
+                <button onClick={createTab}><span>{t.newTab}</span><kbd>{mac ? '⌘N' : 'Ctrl+N'}</kbd></button>
+                <button onClick={() => void handleOpenFile()}><span>{t.openFile}</span><kbd>{mac ? '⌘O' : 'Ctrl+O'}</kbd></button>
+                <div className="pop-sep" />
+                <button onClick={() => void handleSave()}><span>{t.save}</span><kbd>{mac ? '⌘S' : 'Ctrl+S'}</kbd></button>
+                <button onClick={() => void handleSaveAs()}><span>{t.saveAs}</span><kbd>{mac ? '⇧⌘S' : 'Ctrl+Shift+S'}</kbd></button>
+                <div className="pop-sep" />
+                <button onClick={() => closeTab(current.id)}><span>{t.closeTab}</span><kbd>{mac ? '⌘W' : 'Ctrl+W'}</kbd></button>
+              </div>
+            )}
+          </div>
+
+          <div className="menu-item-wrap">
+            <button
+              className={'menu-btn ' + (openMenu === 'edit' ? 'open' : '')}
+              onClick={() => setOpenMenu((m) => (m === 'edit' ? null : 'edit'))}
+              onMouseEnter={() => { if (openMenu) setOpenMenu('edit') }}
+            >
+              {t.menuEdit}
+            </button>
+            {openMenu === 'edit' && (
+              <div className="menu-dropdown glass-float">
+                <button
+                  onClick={() => {
+                    setOpenMenu(null)
+                    setShowFind(true)
+                    setTimeout(() => findInputRef.current?.focus(), 0)
+                  }}
+                >
+                  <span>{t.findReplace}</span><kbd>{mac ? '⌘F' : 'Ctrl+F'}</kbd>
+                </button>
+                <div className="pop-sep" />
+                <button onClick={() => runTool('formatJson')}><span>{t.formatJson}</span></button>
+                <button onClick={() => runTool('minifyJson')}><span>{t.minifyJson}</span></button>
+                <div className="pop-sep" />
+                <button onClick={() => runTool('formatPyDict')}><span>{t.formatPyDict}</span></button>
+                <button onClick={() => runTool('minifyPyDict')}><span>{t.minifyPyDict}</span></button>
+                <button onClick={() => runTool('pyToJson')}><span>{t.pyToJson}</span></button>
+                <button onClick={() => runTool('jsonToPy')}><span>{t.jsonToPy}</span></button>
+                <div className="pop-sep" />
+                <button onClick={() => runTool('sort')}><span>{t.sortLines}</span></button>
+                <button onClick={() => runTool('dedupe')}><span>{t.dedupeLines}</span></button>
+                <button onClick={() => runTool('removeEmpty')}><span>{t.removeEmpty}</span></button>
+                <button onClick={() => runTool('trim')}><span>{t.trimSpaces}</span></button>
+                <div className="pop-sep" />
+                <button onClick={() => runTool('upper')}><span>{t.upper}</span></button>
+                <button onClick={() => runTool('lower')}><span>{t.lower}</span></button>
+              </div>
+            )}
+          </div>
+
+          <div className="menu-item-wrap">
+            <button
+              className={'menu-btn ' + (openMenu === 'view' ? 'open' : '')}
+              onClick={() => setOpenMenu((m) => (m === 'view' ? null : 'view'))}
+              onMouseEnter={() => { if (openMenu) setOpenMenu('view') }}
+            >
+              {t.menuView}
+            </button>
+            {openMenu === 'view' && (
+              <div className="menu-dropdown glass-float">
+                <button onClick={() => { setWordWrap((v) => !v); setOpenMenu(null) }}>
+                  <span>{t.wordWrap}</span><em>{wordWrap ? t.on : t.off}</em>
+                </button>
+                <button onClick={() => { setDark((v) => !v); setOpenMenu(null) }}>
+                  <span>{t.appearance}</span><em>{dark ? t.dark : t.light}</em>
+                </button>
+                <button onClick={() => { setLocale((l) => (l === 'zh' ? 'en' : 'zh')); setOpenMenu(null) }}>
+                  <span>{t.uiLang}</span><em>{locale === 'zh' ? '中文' : 'English'}</em>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="menu-item-wrap">
+            <button
+              className={'menu-btn ' + (openMenu === 'help' ? 'open' : '')}
+              onClick={() => setOpenMenu((m) => (m === 'help' ? null : 'help'))}
+              onMouseEnter={() => { if (openMenu) setOpenMenu('help') }}
+            >
+              {t.menuHelp}
+            </button>
+            {openMenu === 'help' && (
+              <div className="menu-dropdown glass-float">
+                <button onClick={() => void handleCheckUpdates()}>
+                  <span>{t.checkUpdates}</span><em>v{APP_VERSION}</em>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="menubar-right">
+          {isMarkdown && (
+            <div className="md-mode-group" title={`${t.mdPreview} (${mac ? '⇧⌘V' : 'Ctrl+Shift+V'})`}>
+              <button
+                className={mdMode === 'edit' ? 'active' : ''}
+                onClick={() => setMdMode('edit')}
+              >
+                {t.modeEdit}
+              </button>
+              <button
+                className={mdMode === 'split' ? 'active' : ''}
+                onClick={() => setMdMode('split')}
+              >
+                {t.modeSplit}
+              </button>
+              <button
+                className={mdMode === 'preview' ? 'active' : ''}
+                onClick={() => setMdMode('preview')}
+              >
+                {t.modePreview}
+              </button>
+            </div>
+          )}
+          <button
+            className={'menu-btn find-chip ' + (showFind ? 'open' : '')}
+            title={`${t.findReplace} (${mac ? '⌘F' : 'Ctrl+F'})`}
+            onClick={() => {
+              setShowFind((v) => !v)
+              setTimeout(() => findInputRef.current?.focus(), 0)
+            }}
+          >
+            <Search size={12} />
+            <span>{t.findReplace}</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Main Editor / Preview Stage */}
       <main className="editor-stage">
         {showFind && (
           <div className="find-float glass-float">
@@ -760,21 +858,26 @@ function App() {
           </div>
         )}
 
-        <CodeEditor
-          tabId={current.id}
-          value={current.content}
-          language={current.language}
-          dark={dark}
-          wordWrap={wordWrap}
-          selectionRange={selectionRange}
-          onChange={handleEditorChange}
-          onCursorChange={setCursor}
-        />
-        {isMarkdown && showPreview && (
-          <aside className="md-preview" dangerouslySetInnerHTML={{ __html: previewHtml }} />
+        {showEditorPane && (
+          <CodeEditor
+            tabId={current.id}
+            value={current.content}
+            language={current.language}
+            dark={dark}
+            wordWrap={wordWrap}
+            selectionRange={selectionRange}
+            onChange={handleEditorChange}
+            onCursorChange={setCursor}
+          />
+        )}
+        {showPreviewPane && (
+          <aside className={'md-preview ' + (mdMode === 'preview' ? 'md-preview-full' : '')}>
+            <article className="md-doc" dangerouslySetInnerHTML={{ __html: previewHtml }} />
+          </aside>
         )}
       </main>
 
+      {/* Ultra-slim Status Bar */}
       <footer className="statusbar">
         <span className="status-path" title={current.path || current.name}>
           {toast || current.path || t.ready}

@@ -34,7 +34,8 @@ const darkHighlight = HighlightStyle.define([
   { tag: [tags.propertyName, tags.attributeName], color: '#93c5fd' },
   { tag: [tags.tagName], color: '#f9a8d4' },
   { tag: [tags.operator, tags.punctuation], color: '#94a3b8' },
-  { tag: [tags.heading, tags.meta], color: '#f472b6', fontWeight: '600' },
+  { tag: [tags.heading], color: '#7dd3fc', fontWeight: '700' },
+  { tag: [tags.meta], color: '#c084fc', fontWeight: '600' },
   { tag: [tags.special(tags.variableName)], color: '#fbbf24' },
 ])
 
@@ -48,7 +49,8 @@ const lightHighlight = HighlightStyle.define([
   { tag: [tags.propertyName, tags.attributeName], color: '#2563eb' },
   { tag: [tags.tagName], color: '#be185d' },
   { tag: [tags.operator, tags.punctuation], color: '#475569' },
-  { tag: [tags.heading, tags.meta], color: '#db2777', fontWeight: '600' },
+  { tag: [tags.heading], color: '#1d4ed8', fontWeight: '700' },
+  { tag: [tags.meta], color: '#7c3aed', fontWeight: '600' },
   { tag: [tags.special(tags.variableName)], color: '#d97706' },
 ])
 

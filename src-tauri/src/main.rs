@@ -214,6 +214,7 @@ async fn download_and_install_update(
 ) -> Result<String, String> {
     if !url.starts_with("https://github.com/svendou/NotepadForMac/")
         && !url.starts_with("https://objects.githubusercontent.com/")
+        && !url.starts_with("https://release-assets.githubusercontent.com/")
     {
         return Err("Untrusted update URL".to_string());
     }
@@ -228,11 +229,13 @@ async fn download_and_install_update(
     let dest_str = dest.to_string_lossy().to_string();
 
     #[cfg(target_os = "windows")]
-    let curl_bin = "curl.exe";
-    #[cfg(not(target_os = "windows"))]
-    let curl_bin = "curl";
+    let output = std::process::Command::new("curl.exe")
+        .args(["-fSL", "--ssl-no-revoke", "-o", &dest_str, &url])
+        .output()
+        .map_err(|e| format!("Download failed: {e}"))?;
 
-    let output = std::process::Command::new(curl_bin)
+    #[cfg(not(target_os = "windows"))]
+    let output = std::process::Command::new("curl")
         .args(["-fSL", "-o", &dest_str, &url])
         .output()
         .map_err(|e| format!("Download failed: {e}"))?;
@@ -247,16 +250,26 @@ async fn download_and_install_update(
     #[cfg(target_os = "windows")]
     {
         let current_exe = std::env::current_exe()
-            .map(|p| p.to_string_lossy().to_string())
+            .map(|p| {
+                let s = p.to_string_lossy().to_string();
+                s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+            })
             .unwrap_or_default();
-        let script = format!(
-            "\"{}\" /S & timeout /t 2 /nobreak >nul & start \"\" \"{}\"",
-            dest_str, current_exe
+        let esc_dest = dest_str.replace(''', "''");
+        let esc_exe = current_exe.replace(''', "''");
+        let ps_cmd = format!(
+            "Start-Sleep -Milliseconds 600; $p = Start-Process -FilePath '{esc_dest}' -ArgumentList '/S' -Verb RunAs -PassThru -Wait; if ($p.ExitCode -eq 0 -and (Test-Path '{esc_exe}')) {{ Start-Process -FilePath '{esc_exe}' }}"
         );
-        std::process::Command::new("cmd")
-            .args(["/C", &script])
+        std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &ps_cmd,
+            ])
             .spawn()
-            .map_err(|e| format!("Failed to launch installer: {e}"))?;
+            .map_err(|e| format!("Failed to launch updater: {e}"))?;
         app.exit(0);
         return Ok("Installing update and restarting…".to_string());
     }

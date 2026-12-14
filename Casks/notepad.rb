@@ -1,5 +1,5 @@
 cask "notepad" do
-  version "0.1.19"
+  version "0.1.20"
   sha256 :no_check
 
   url "https://github.com/svendou/NotepadForMac/releases/download/v#{version}/NotePad_#{version}_aarch64.dmg"
