@@ -22,7 +22,7 @@ import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
 import { isMacOS, isTauri, openExternalUrl, pickAndOpenFile, saveFile, saveFileAs } from './lib/tauri'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.1.10'
+const APP_VERSION = '0.1.11'
 const SESSION_KEY = 'notepad-session-v2'
 
 type Tab = {
