@@ -23,6 +23,7 @@ export function DiffView({
   const [swapped, setSwapped] = useState(false)
   const [changesOnly, setChangesOnly] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [visibleLimit, setVisibleLimit] = useState(800)
 
   const aTitle = swapped ? rightTitle : leftTitle
   const bTitle = swapped ? leftTitle : rightTitle
@@ -114,22 +115,39 @@ export function DiffView({
             {zh ? '两份内容完全一致，无差异' : 'No differences — both contents are identical'}
           </div>
         ) : (
-          visibleRows.map((entry) =>
-            entry.type === 'gap' ? (
-              <div key={`gap-${entry.idx}`} className="diff-gap">
-                ··· {zh ? `已折叠 ${entry.skipped} 行未变更内容` : `${entry.skipped} unchanged lines hidden`} ···
-              </div>
-            ) : (
-              <div key={entry.idx} className={'diff-row ' + entry.row.kind}>
-                <span className="diff-num">{entry.row.leftNum ?? ''}</span>
-                <span className="diff-num">{entry.row.rightNum ?? ''}</span>
-                <span className="diff-sign">
-                  {entry.row.kind === 'add' ? '+' : entry.row.kind === 'del' ? '-' : ' '}
+          <>
+            {visibleRows.slice(0, visibleLimit).map((entry) =>
+              entry.type === 'gap' ? (
+                <div key={`gap-${entry.idx}`} className="diff-gap">
+                  ··· {zh ? `已折叠 ${entry.skipped} 行未变更内容` : `${entry.skipped} unchanged lines hidden`} ···
+                </div>
+              ) : (
+                <div key={entry.idx} className={'diff-row ' + entry.row.kind}>
+                  <span className="diff-num">{entry.row.leftNum ?? ''}</span>
+                  <span className="diff-num">{entry.row.rightNum ?? ''}</span>
+                  <span className="diff-sign">
+                    {entry.row.kind === 'add' ? '+' : entry.row.kind === 'del' ? '-' : ' '}
+                  </span>
+                  <span className="diff-code">{entry.row.text || ' '}</span>
+                </div>
+              )
+            )}
+            {visibleRows.length > visibleLimit && (
+              <div className="lg-load-more">
+                <span>
+                  {zh
+                    ? `已显示 ${visibleLimit} / ${visibleRows.length} 行`
+                    : `Showing ${visibleLimit} of ${visibleRows.length} rows`}
                 </span>
-                <span className="diff-code">{entry.row.text || ' '}</span>
+                <button type="button" className="lg-act-btn" onClick={() => setVisibleLimit((v) => v + 800)}>
+                  {zh ? '加载更多 (+800)' : 'Load +800'}
+                </button>
+                <button type="button" className="lg-act-btn" onClick={() => setVisibleLimit(visibleRows.length)}>
+                  {zh ? '显示全部' : 'Show All'}
+                </button>
               </div>
-            )
-          )
+            )}
+          </>
         )}
       </div>
     </section>

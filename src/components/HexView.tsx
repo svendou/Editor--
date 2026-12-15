@@ -41,6 +41,7 @@ export function HexView({ title, path, content, locale, onClose }: HexViewProps)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
   const [copied, setCopied] = useState(false)
+  const [visibleLimit, setVisibleLimit] = useState(600)
 
   useEffect(() => {
     let alive = true
@@ -99,7 +100,7 @@ export function HexView({ title, path, content, locale, onClose }: HexViewProps)
           <input
             className="hex-filter-input"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { setQuery(e.target.value); setVisibleLimit(600) }}
             placeholder={zh ? '过滤 Hex / ASCII / 偏移…' : 'Filter Hex / ASCII / Offset…'}
           />
           <button className="mini-action" onClick={() => void handleCopy()}>
@@ -123,13 +124,30 @@ export function HexView({ title, path, content, locale, onClose }: HexViewProps)
         ) : filteredRows.length === 0 ? (
           <div className="results-empty">{zh ? '无匹配字节行' : 'No matching hex rows'}</div>
         ) : (
-          filteredRows.map((row) => (
-            <div key={row.offset} className="hex-row">
-              <span className="hex-off">{row.offset}</span>
-              <span className="hex-bytes">{row.hex}</span>
-              <span className="hex-ascii">{row.ascii}</span>
-            </div>
-          ))
+          <>
+            {filteredRows.slice(0, visibleLimit).map((row) => (
+              <div key={row.offset} className="hex-row">
+                <span className="hex-off">{row.offset}</span>
+                <span className="hex-bytes">{row.hex}</span>
+                <span className="hex-ascii">{row.ascii}</span>
+              </div>
+            ))}
+            {filteredRows.length > visibleLimit && (
+              <div className="lg-load-more">
+                <span>
+                  {zh
+                    ? `已显示 ${visibleLimit} / ${filteredRows.length} 行`
+                    : `Showing ${visibleLimit} of ${filteredRows.length} rows`}
+                </span>
+                <button type="button" className="lg-act-btn" onClick={() => setVisibleLimit((v) => v + 600)}>
+                  {zh ? '加载更多 (+600)' : 'Load +600'}
+                </button>
+                <button type="button" className="lg-act-btn" onClick={() => setVisibleLimit(filteredRows.length)}>
+                  {zh ? '显示全部' : 'Show All'}
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </section>

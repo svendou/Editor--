@@ -1414,8 +1414,11 @@ function App() {
   }, [current.language, notify, runDevTool, runTool, t.formatUnsupported])
 
   const matches = useMemo(
-    () => findMatches(current.content, findText, matchCase, wholeWord, searchMode, dotAll, selRangeLimit),
-    [current.content, dotAll, findText, matchCase, searchMode, selRangeLimit, wholeWord]
+    () =>
+      showFind && findText
+        ? findMatches(current.content, findText, matchCase, wholeWord, searchMode, dotAll, selRangeLimit)
+        : [],
+    [current.content, dotAll, findText, matchCase, searchMode, selRangeLimit, showFind, wholeWord]
   )
 
   const searchHighlights = useMemo(
@@ -1433,13 +1436,16 @@ function App() {
   const jumpToMatch = useCallback(
     (direction: 1 | -1) => {
       pushHistory('find', findText)
-      if (matches.length === 0) {
+      const activeMatches = showFind
+        ? matches
+        : findMatches(current.content, findText, matchCase, wholeWord, searchMode, dotAll, selRangeLimit)
+      if (activeMatches.length === 0) {
         setFindStatus(locale === 'zh' ? `未找到 "${findText}"` : `Can't find "${findText}"`)
         return
       }
       const step = backward ? -direction : direction
       let next = matchIdx + step
-      if (next >= matches.length) {
+      if (next >= activeMatches.length) {
         if (!wrapAround) {
           setFindStatus(locale === 'zh' ? '已到达文档末尾' : 'Reached end of document')
           return
@@ -1450,13 +1456,13 @@ function App() {
           setFindStatus(locale === 'zh' ? '已到达文档开头' : 'Reached start of document')
           return
         }
-        next = matches.length - 1
+        next = activeMatches.length - 1
       }
       setMatchIdx(next)
-      setSelectionRange({ from: matches[next].from, to: matches[next].to })
-      setFindStatus(locale === 'zh' ? `匹配 ${next + 1} / ${matches.length}` : `Match ${next + 1} of ${matches.length}`)
+      setSelectionRange({ from: activeMatches[next].from, to: activeMatches[next].to })
+      setFindStatus(locale === 'zh' ? `匹配 ${next + 1} / ${activeMatches.length}` : `Match ${next + 1} of ${activeMatches.length}`)
     },
-    [backward, findText, locale, matchIdx, matches, pushHistory, wrapAround]
+    [backward, current.content, dotAll, findText, locale, matchCase, matchIdx, matches, pushHistory, searchMode, selRangeLimit, showFind, wholeWord, wrapAround]
   )
 
   const handleCountMatches = useCallback(() => {
@@ -2153,6 +2159,11 @@ function App() {
   const showPreviewPane = isMarkdown && mdMode !== 'edit'
   const previewHtml = useMemo(
     () => (showPreviewPane ? renderMarkdown(current.content) : ''),
+    [current.content, showPreviewPane]
+  )
+
+  const mdReadingMeta = useMemo(
+    () => (showPreviewPane ? estimateMarkdownReading(current.content) : null),
     [current.content, showPreviewPane]
   )
   const displayLang = (lang: string) => (lang === 'Plain Text' ? t.plainText : lang)
@@ -3287,8 +3298,8 @@ function App() {
             onCursorChange={setCursor}
           />
         )}
-        {showPreviewPane && (() => {
-          const mdMeta = estimateMarkdownReading(current.content)
+        {showPreviewPane && mdReadingMeta && (() => {
+          const mdMeta = mdReadingMeta
           return (
             <aside
               ref={mdPreviewRef}
