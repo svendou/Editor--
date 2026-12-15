@@ -308,6 +308,8 @@ function App() {
   const [gotoLine, setGotoLine] = useState<{ line: number; seq: number } | null>(null)
   const [pendingCloseId, setPendingCloseId] = useState<string | null>(null)
   const [dragTabId, setDragTabId] = useState<string | null>(null)
+  const [renamingTabId, setRenamingTabId] = useState<string | null>(null)
+  const [renameVal, setRenameVal] = useState('')
   const [openMenu, setOpenMenu] = useState<MenuKey>(null)
   const [mdMode, setMdMode] = useState<MdViewMode>('edit')
   const [showLangMenu, setShowLangMenu] = useState(false)
@@ -581,6 +583,26 @@ function App() {
       document.querySelector<HTMLElement>('.cm-content')?.focus()
     }, 20)
   }, [])
+
+  const commitTabRename = useCallback(
+    (id: string) => {
+      const trimmed = renameVal.trim()
+      setRenamingTabId(null)
+      if (!trimmed) return
+      setTabs((prev) =>
+        prev.map((tb) =>
+          tb.id === id
+            ? {
+                ...tb,
+                name: trimmed,
+                language: tb.languageManual ? tb.language : detectLanguage(trimmed, tb.content),
+              }
+            : tb
+        )
+      )
+    },
+    [renameVal]
+  )
 
   const toggleReadOnlyTab = useCallback(
     (id?: string) => {
@@ -2494,7 +2516,34 @@ function App() {
             >
               {tab.pinned && <Pin size={10} className="pin-ic" />}
               {tab.readOnly && <Lock size={10} className="ro-ic" />}
-              <span className="tab-name">{tab.name}</span>
+              {renamingTabId === tab.id ? (
+                <input
+                  className="tab-rename-input"
+                  autoFocus
+                  value={renameVal}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => setRenameVal(e.target.value)}
+                  onBlur={() => commitTabRename(tab.id)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation()
+                    if (e.key === 'Enter') commitTabRename(tab.id)
+                    else if (e.key === 'Escape') setRenamingTabId(null)
+                  }}
+                />
+              ) : (
+                <span
+                  className="tab-name"
+                  onDoubleClick={(e) => {
+                    if (tab.path) return
+                    e.stopPropagation()
+                    setRenamingTabId(tab.id)
+                    setRenameVal(tab.name)
+                  }}
+                  title={!tab.path ? (locale === 'zh' ? '双击重命名草稿标签' : 'Double-click to rename') : tab.path}
+                >
+                  {tab.name}
+                </span>
+              )}
               {tab.dirty && <span className="dirty-dot" />}
               <button
                 type="button"
@@ -2797,10 +2846,13 @@ function App() {
         <div className="external-banner">
           <span>{t.externalChanged}</span>
           <div className="external-actions">
-            <button className="mini-action primary" onClick={() => void handleReloadExternal()}>
+            <button type="button" className="lg-act-btn" onClick={() => void handleDiffWithDisk()}>
+              {t.diffWithDisk}
+            </button>
+            <button type="button" className="lg-act-btn primary" onClick={() => void handleReloadExternal()}>
               {t.reload}
             </button>
-            <button className="mini-action" onClick={() => void handleIgnoreExternal()}>
+            <button type="button" className="lg-act-btn" onClick={() => void handleIgnoreExternal()}>
               {t.ignore}
             </button>
           </div>
@@ -3529,6 +3581,15 @@ function App() {
           {current.readOnly && (
             <button className="status-tag ro-tag" title={t.toggleReadOnly} onClick={() => toggleReadOnlyTab()}>
               <Lock size={10} /> {t.readOnlyBadge}
+            </button>
+          )}
+          {autoSave && (
+            <button
+              className="status-tag autosave-tag"
+              title={locale === 'zh' ? '自动保存已开启（点击打开设置）' : 'Auto-Save enabled (click for Preferences)'}
+              onClick={() => setShowSettings(true)}
+            >
+              {locale === 'zh' ? '自动保存' : 'AutoSave'}
             </button>
           )}
           {tailing && (

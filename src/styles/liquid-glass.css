@@ -3688,3 +3688,26 @@ input[type='number']::-webkit-outer-spin-button {
   background: rgba(245, 158, 11, 0.14);
   border: 1px solid rgba(245, 158, 11, 0.3);
 }
+
+
+.tab-rename-input {
+  width: 108px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid var(--accent);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text-main);
+  font-size: 12px;
+  outline: none;
+}
+
+.app:not(.dark) .tab-rename-input {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.status-tag.autosave-tag {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.13);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+}
