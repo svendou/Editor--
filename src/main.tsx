@@ -5,6 +5,7 @@ import {
   Check,
   ChevronUp,
   Minus,
+  Pin,
   Plus,
   Search,
   Square,
@@ -96,6 +97,7 @@ type Tab = {
   mtime?: number
   externalChanged?: boolean
   largeFile?: boolean
+  pinned?: boolean
 }
 
 function makeEmptyTab(index: number, prefix: string): Tab {
@@ -258,6 +260,7 @@ function App() {
   const [quickMode, setQuickMode] = useState<'files' | 'symbols' | null>(null)
   const [showSettings, setShowSettings] = useState(false)
   const [showShortcuts, setShowShortcuts] = useState(false)
+  const [zenMode, setZenMode] = useState(false)
   const [fontFamily, setFontFamily] = useState<'mono' | 'sans' | 'serif'>(() => {
     const f = localStorage.getItem('editormm-font-family')
     return f === 'sans' || f === 'serif' ? f : 'mono'
@@ -501,6 +504,7 @@ function App() {
   const requestCloseTab = useCallback(
     (id: string) => {
       const target = tabs.find((tab) => tab.id === id)
+      if (target?.pinned) return
       if (target && target.dirty && target.content.length > 0) {
         setPendingCloseId(id)
         return
@@ -509,6 +513,16 @@ function App() {
     },
     [forceCloseTab, tabs]
   )
+
+  const togglePinTab = useCallback((id: string) => {
+    setTabCtxMenu(null)
+    setTabs((prev) => {
+      const next = prev.map((tb) => (tb.id === id ? { ...tb, pinned: !tb.pinned } : tb))
+      const pinned = next.filter((tb) => tb.pinned)
+      const normal = next.filter((tb) => !tb.pinned)
+      return [...pinned, ...normal]
+    })
+  }, [])
 
   const reorderTabs = useCallback((fromId: string, toId: string) => {
     if (fromId === toId) return
@@ -565,30 +579,30 @@ function App() {
   const closeOtherTabs = useCallback((keepId: string) => {
     setTabCtxMenu(null)
     setTabs((prev) => {
-      const keep = prev.find((tb) => tb.id === keepId)
-      if (!keep) return prev
+      const kept = prev.filter((tb) => tb.id === keepId || tb.pinned)
+      if (kept.length === 0) return prev
       for (const tb of prev) {
-        if (tb.id !== keepId && (tb.path || tb.content.length > 0)) {
+        if (tb.id !== keepId && !tb.pinned && (tb.path || tb.content.length > 0)) {
           closedTabsRef.current = [tb, ...closedTabsRef.current].slice(0, 15)
         }
       }
-      setActive(keep.id)
-      return [keep]
+      if (!kept.some((tb) => tb.id === active)) setActive(kept[0].id)
+      return kept
     })
-  }, [])
+  }, [active])
 
   const closeRightTabs = useCallback((pivotId: string) => {
     setTabCtxMenu(null)
     setTabs((prev) => {
       const idx = prev.findIndex((tb) => tb.id === pivotId)
       if (idx === -1) return prev
-      const removed = prev.slice(idx + 1)
+      const removed = prev.slice(idx + 1).filter((tb) => !tb.pinned)
       for (const tb of removed) {
         if (tb.path || tb.content.length > 0) {
           closedTabsRef.current = [tb, ...closedTabsRef.current].slice(0, 15)
         }
       }
-      const next = prev.slice(0, idx + 1)
+      const next = [...prev.slice(0, idx + 1), ...prev.slice(idx + 1).filter((tb) => tb.pinned)]
       if (!next.some((tb) => tb.id === active)) {
         setActive(next[next.length - 1].id)
       }
@@ -934,6 +948,29 @@ function App() {
     }
   }, [fetchLatestRelease, notify, t])
 
+
+
+  const insertTextAtCursor = useCallback(
+    (snippet: string) => {
+      setOpenMenu(null)
+      const from = Math.max(0, Math.min(cursor.selFrom, current.content.length))
+      const to = Math.max(from, Math.min(cursor.selTo, current.content.length))
+      const next = current.content.slice(0, from) + snippet + current.content.slice(to)
+      updateCurrent({ content: next, dirty: true })
+    },
+    [current.content, cursor.selFrom, cursor.selTo, updateCurrent]
+  )
+
+  const insertDateTime = useCallback(() => {
+    const d = new Date()
+    const p2 = (n: number) => String(n).padStart(2, '0')
+    const stamp = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`
+    insertTextAtCursor(stamp)
+  }, [insertTextAtCursor])
+
+  const insertUuid = useCallback(() => {
+    insertTextAtCursor(crypto.randomUUID())
+  }, [insertTextAtCursor])
 
   const runDevTool = useCallback(
     (kind: 'b64e' | 'b64d' | 'urle' | 'urld' | 'ts' | 'csv' | 'sql') => {
@@ -1689,6 +1726,18 @@ function App() {
         return
       }
 
+      if (e.key === 'F5') {
+        e.preventDefault()
+        insertDateTime()
+        return
+      }
+
+      if (e.key === 'F11') {
+        e.preventDefault()
+        setZenMode((v) => !v)
+        return
+      }
+
       if (e.key === 'F3') {
         e.preventDefault()
         if (!showFind) {
@@ -1812,6 +1861,7 @@ function App() {
         if (quickMode) setQuickMode(null)
         if (showSettings) setShowSettings(false)
         if (showShortcuts) setShowShortcuts(false)
+        if (zenMode) setZenMode(false)
         if (showStats) setShowStats(false)
         if (showLineTools) setShowLineTools(false)
         if (diffState) setDiffState(null)
@@ -1844,6 +1894,7 @@ function App() {
     handleOpenFile,
     handleSave,
     handleSaveAll,
+    insertDateTime,
     handleSaveAs,
     ctxMenu,
     diffState,
@@ -1871,6 +1922,7 @@ function App() {
     showUpdateModal,
     tabCtxMenu,
     tabs,
+    zenMode,
     updating,
   ])
 
@@ -2023,6 +2075,10 @@ function App() {
       { id: 'bm', category: t.menuEdit, label: t.toggleBookmark, shortcut: mac ? '⌘F2' : 'Ctrl+F2', run: () => toggleBookmarkAtLine(cursor.line) },
       { id: 'bmcopy', category: t.menuEdit, label: t.copyBookmarks, run: () => void copyBookmarkedLines() },
       { id: 'bmdel', category: t.menuEdit, label: t.deleteBookmarks, run: deleteBookmarkedLines },
+      { id: 'zen', category: t.menuView, label: t.zenMode, shortcut: 'F11', run: () => setZenMode((v) => !v) },
+      { id: 'f5date', category: t.menuEdit, label: t.insertDateTime, shortcut: 'F5', run: insertDateTime },
+      { id: 'uuid', category: t.menuEdit, label: t.insertUuid, run: insertUuid },
+      { id: 'print', category: t.menuFile, label: t.printDoc, run: () => window.print() },
       { id: 'tree', category: t.menuView, label: t.toggleSidebar, shortcut: mac ? '⌘B' : 'Ctrl+B', run: () => setShowTree((v) => !v) },
       { id: 'wrap', category: t.menuView, label: t.wordWrap, shortcut: mac ? '⌥Z' : 'Alt+Z', run: () => setWordWrap((v) => !v) },
       { id: 'ws', category: t.menuView, label: t.showWhitespace, run: () => setShowWhitespace((v) => !v) },
@@ -2052,6 +2108,8 @@ function App() {
       handleSave,
       handleSaveAll,
       handleSaveAs,
+      insertDateTime,
+      insertUuid,
       locale,
       mac,
       reopenClosedTab,
@@ -2141,6 +2199,7 @@ function App() {
               }}
               title={tab.path || tab.name}
             >
+              {tab.pinned && <Pin size={10} className="pin-ic" />}
               <span className="tab-name">{tab.name}</span>
               {tab.dirty && <span className="dirty-dot" />}
               <button
@@ -2177,7 +2236,7 @@ function App() {
       </header>
 
       {/* Row 2: Slim Menu Strip */}
-      <nav className="menubar" ref={menubarRef}>
+      {!zenMode && <nav className="menubar" ref={menubarRef}>
         <div className="menu-group">
           <div className="menu-item-wrap">
             <button
@@ -2222,6 +2281,7 @@ function App() {
                 {isMarkdown && (
                   <button onClick={() => void handleExportHtml()}><span>{t.exportHtml}</span></button>
                 )}
+                <button onClick={() => { setOpenMenu(null); window.print() }}><span>{t.printDoc}</span></button>
                 <div className="pop-sep" />
                 <button onClick={() => requestCloseTab(current.id)}><span>{t.closeTab}</span><kbd>{mac ? '⌘W' : 'Ctrl+W'}</kbd></button>
               </div>
@@ -2279,6 +2339,9 @@ function App() {
                 <button onClick={() => runDevTool('csv')}><span>{t.linesToCsv}</span></button>
                 <button onClick={() => runDevTool('sql')}><span>{t.linesToSql}</span></button>
                 <div className="pop-sep" />
+                <button onClick={insertDateTime}><span>{t.insertDateTime}</span><kbd>F5</kbd></button>
+                <button onClick={insertUuid}><span>{t.insertUuid}</span></button>
+                <div className="pop-sep" />
                 <button onClick={() => { setOpenMenu(null); setShowLineTools(true) }}><span>{t.lineTools}</span><kbd>{mac ? '⇧⌘L' : 'Ctrl+Shift+L'}</kbd></button>
                 <button onClick={() => runTool('sort')}><span>{t.sortLines}</span></button>
                 <button onClick={() => runTool('dedupe')}><span>{t.dedupeLines}</span></button>
@@ -2318,6 +2381,9 @@ function App() {
                   <span>{t.commandPalette}</span><kbd>{mac ? '⇧⌘P' : 'Ctrl+Shift+P'}</kbd>
                 </button>
                 <div className="pop-sep" />
+                <button onClick={() => { setZenMode((v) => !v); setOpenMenu(null) }}>
+                  <span>{t.zenMode}</span><kbd>F11</kbd>
+                </button>
                 <button onClick={() => { setShowTree((v) => !v); setOpenMenu(null) }}>
                   <span>{t.toggleSidebar}</span><em>{showTree ? t.on : t.off}</em>
                 </button>
@@ -2408,7 +2474,7 @@ function App() {
             <span>{t.findReplace}</span>
           </button>
         </div>
-      </nav>
+      </nav>}
 
       {/* External File Change Banner */}
       {current.externalChanged && (
@@ -2430,6 +2496,10 @@ function App() {
         if (!targetTab) return null
         return (
           <div className="ctx-menu glass-float" style={{ left: tabCtxMenu.x, top: tabCtxMenu.y }}>
+            <button onClick={() => togglePinTab(targetTab.id)}>
+              <span>{targetTab.pinned ? t.unpinTab : t.pinTab}</span>
+            </button>
+            <div className="pop-sep" />
             <button onClick={() => { setTabCtxMenu(null); requestCloseTab(targetTab.id) }}>
               <span>{t.close}</span><kbd>{mac ? '⌘W' : 'Ctrl+W'}</kbd>
             </button>
@@ -2465,7 +2535,7 @@ function App() {
 
       {/* Main Editor / Preview Stage */}
       <div className="stage-wrap">
-        {showTree && (
+        {showTree && !zenMode && (
           <>
           <div className="tree-shell" style={{ width: treeWidth }}>
           <FileTree
@@ -3023,8 +3093,14 @@ function App() {
         </section>
       )}
 
+      {zenMode && (
+        <button className="zen-exit glass-float" onClick={() => setZenMode(false)}>
+          {t.exitZen}
+        </button>
+      )}
+
       {/* Ultra-slim Status Bar */}
-      <footer className="statusbar">
+      {!zenMode && <footer className="statusbar">
         <span
           className="status-path"
           title={current.path ? `${current.path} (${t.dblClickCopyPath})` : current.name}
@@ -3177,7 +3253,7 @@ function App() {
             {current.lineEnding}
           </button>
         </div>
-      </footer>
+      </footer>}
     </div>
   )
 }

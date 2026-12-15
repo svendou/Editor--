@@ -2526,3 +2526,52 @@ button {
   color: var(--text-muted);
   flex-shrink: 0;
 }
+
+/* Pinned tab icon & Zen exit pill */
+.pin-ic {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.zen-exit {
+  position: fixed;
+  bottom: 14px;
+  right: 16px;
+  z-index: 70;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--text-muted);
+  opacity: 0.45;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.zen-exit:hover {
+  opacity: 1;
+  color: var(--text-main);
+}
+
+/* Clean Printing / Export PDF */
+@media print {
+  .tabstrip,
+  .menubar,
+  .statusbar,
+  .tree-shell,
+  .tree-splitter,
+  .results-dock,
+  .npp-find-dialog,
+  .zen-exit,
+  .glass-toast,
+  .welcome-overlay {
+    display: none !important;
+  }
+  .app,
+  .stage-wrap,
+  .editor-stage,
+  .md-preview {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}
