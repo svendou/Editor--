@@ -10,7 +10,7 @@ import {
   StateField,
   type Extension,
 } from '@codemirror/state'
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { copyLineDown, deleteLine, indentWithTab, moveLineDown, moveLineUp, toggleComment } from '@codemirror/commands'
 import { tags } from '@lezer/highlight'
 import { getLanguageExtension } from '../lib/detectLanguage'
@@ -36,6 +36,8 @@ interface CodeEditorProps {
   dark: boolean
   wordWrap: boolean
   fontSize: number
+  tabSize: number
+  useTabs: boolean
   gotoLine: { line: number; seq: number } | null
   selectionRange: { from: number; to: number } | null
   searchHighlights: SearchHighlightPayload | null
@@ -285,6 +287,8 @@ export function CodeEditor({
   dark,
   wordWrap,
   fontSize,
+  tabSize,
+  useTabs,
   gotoLine,
   selectionRange,
   searchHighlights,
@@ -300,6 +304,7 @@ export function CodeEditor({
   const langComp = useRef(new Compartment())
   const themeComp = useRef(new Compartment())
   const wrapComp = useRef(new Compartment())
+  const indentComp = useRef(new Compartment())
   const onChangeRef = useRef(onChange)
   const onCursorRef = useRef(onCursorChange)
   const onScrollRatioRef = useRef(onScrollRatio)
@@ -345,6 +350,10 @@ export function CodeEditor({
         langComp.current.of(getLanguageExtension(language)),
         themeComp.current.of(createThemeExtension(dark, fontSize)),
         wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),
+        indentComp.current.of([
+          EditorState.tabSize.of(tabSize),
+          indentUnit.of(useTabs ? '\t' : ' '.repeat(tabSize)),
+        ]),
         updateListener,
       ],
     })
@@ -412,6 +421,17 @@ export function CodeEditor({
       effects: wrapComp.current.reconfigure(wordWrap ? EditorView.lineWrapping : []),
     })
   }, [wordWrap])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: indentComp.current.reconfigure([
+        EditorState.tabSize.of(tabSize),
+        indentUnit.of(useTabs ? '\t' : ' '.repeat(tabSize)),
+      ]),
+    })
+  }, [tabSize, useTabs])
 
   useEffect(() => {
     const view = viewRef.current

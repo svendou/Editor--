@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { CodeEditor, type CursorInfo } from './components/CodeEditor'
+import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
 import { DiffView } from './components/DiffView'
 import { FileTree } from './components/FileTree'
 import { FindDialog, type FindTab, type SearchMode } from './components/FindDialog'
@@ -46,7 +47,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.3.0'
+const APP_VERSION = '0.3.1'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -227,8 +228,15 @@ function App() {
     return [makeEmptyTab(1, I18N.zh.untitled)]
   })
   const [active, setActive] = useState<string>(() => tabs[0]?.id ?? '')
-  const [dark, setDark] = useState(true)
-  const [wordWrap, setWordWrap] = useState(false)
+  const [dark, setDark] = useState(() => localStorage.getItem('editormm-theme') !== 'light')
+  const [wordWrap, setWordWrap] = useState(() => localStorage.getItem('editormm-wrap') === 'true')
+  const [tabSize, setTabSize] = useState<number>(() => {
+    const n = Number(localStorage.getItem('editormm-tab-size'))
+    return n === 4 ? 4 : 2
+  })
+  const [useTabs, setUseTabs] = useState(() => localStorage.getItem('editormm-use-tabs') === 'true')
+  const [showPalette, setShowPalette] = useState(false)
+  const [showIndentMenu, setShowIndentMenu] = useState(false)
   const [fontSize, setFontSize] = useState<number>(() => {
     const saved = Number(localStorage.getItem(FONT_KEY))
     return saved >= 10 && saved <= 28 ? saved : 13.5
@@ -304,6 +312,7 @@ function App() {
   const menubarRef = useRef<HTMLDivElement>(null)
   const langMenuRef = useRef<HTMLDivElement>(null)
   const encMenuRef = useRef<HTMLDivElement>(null)
+  const indentMenuRef = useRef<HTMLDivElement>(null)
   const mdPreviewRef = useRef<HTMLElement>(null)
   const toastTimer = useRef<number | null>(null)
 
@@ -329,6 +338,19 @@ function App() {
   }, [fontSize])
 
   useEffect(() => {
+    localStorage.setItem('editormm-theme', dark ? 'dark' : 'light')
+  }, [dark])
+
+  useEffect(() => {
+    localStorage.setItem('editormm-wrap', String(wordWrap))
+  }, [wordWrap])
+
+  useEffect(() => {
+    localStorage.setItem('editormm-tab-size', String(tabSize))
+    localStorage.setItem('editormm-use-tabs', String(useTabs))
+  }, [tabSize, useTabs])
+
+  useEffect(() => {
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify(tabs))
     } catch {
@@ -342,7 +364,7 @@ function App() {
   }, [current.dirty, current.name])
 
   useEffect(() => {
-    if (!openMenu && !showLangMenu && !showEncMenu && !ctxMenu && !tabCtxMenu) return
+    if (!openMenu && !showLangMenu && !showEncMenu && !showIndentMenu && !ctxMenu && !tabCtxMenu) return
     const onDocClick = (e: MouseEvent) => {
       if (openMenu && menubarRef.current && !menubarRef.current.contains(e.target as Node)) {
         setOpenMenu(null)
@@ -359,10 +381,13 @@ function App() {
       if (tabCtxMenu && !(e.target as HTMLElement).closest('.ctx-menu')) {
         setTabCtxMenu(null)
       }
+      if (showIndentMenu && indentMenuRef.current && !indentMenuRef.current.contains(e.target as Node)) {
+        setShowIndentMenu(false)
+      }
     }
     document.addEventListener('mousedown', onDocClick)
     return () => document.removeEventListener('mousedown', onDocClick)
-  }, [ctxMenu, openMenu, showEncMenu, showLangMenu, tabCtxMenu])
+  }, [ctxMenu, openMenu, showEncMenu, showIndentMenu, showLangMenu, tabCtxMenu])
 
   const updateTabById = useCallback((id: string, patch: Partial<Tab>) => {
     setTabs((prev) => prev.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)))
@@ -1199,6 +1224,23 @@ function App() {
     setFindStatus(locale === 'zh' ? `已复制 ${list.length} 条标记文本` : `Copied ${list.length} marked item(s)`)
   }, [current.id, locale, markedRanges])
 
+
+  const convertTabsToSpaces = useCallback(() => {
+    setShowIndentMenu(false)
+    const spaces = ' '.repeat(tabSize)
+    const next = current.content.replace(/\t/g, spaces)
+    updateCurrent({ content: next, dirty: true })
+    notify(t.convertedIndent(t.tabsToSpaces))
+  }, [current.content, notify, t, tabSize, updateCurrent])
+
+  const convertSpacesToTabs = useCallback(() => {
+    setShowIndentMenu(false)
+    const re = new RegExp(' '.repeat(tabSize), 'g')
+    const next = current.content.replace(re, '\t')
+    updateCurrent({ content: next, dirty: true })
+    notify(t.convertedIndent(t.spacesToTabs))
+  }, [current.content, notify, t, tabSize, updateCurrent])
+
   const toggleLineEnding = useCallback(() => {
     const nextEnding: 'LF' | 'CRLF' = current.lineEnding === 'LF' ? 'CRLF' : 'LF'
     const normalized = current.content.replace(/\r\n|\r|\n/g, nextEnding === 'CRLF' ? '\r\n' : '\n')
@@ -1370,6 +1412,12 @@ function App() {
         return
       }
 
+      if (e.key === 'F1' || (mod && e.shiftKey && k === 'p')) {
+        e.preventDefault()
+        setShowPalette((v) => !v)
+        return
+      }
+
       if (e.key === 'F2') {
         e.preventDefault()
         if (mod) toggleBookmarkAtLine(cursor.line)
@@ -1477,6 +1525,8 @@ function App() {
         if (showEncMenu) setShowEncMenu(false)
         if (ctxMenu) setCtxMenu(null)
         if (tabCtxMenu) setTabCtxMenu(null)
+        if (showIndentMenu) setShowIndentMenu(false)
+        if (showPalette) setShowPalette(false)
         if (diffState) setDiffState(null)
       }
     }
@@ -1519,7 +1569,9 @@ function App() {
     showEncMenu,
     showFind,
     showGoto,
+    showIndentMenu,
     showLangMenu,
+    showPalette,
     showUpdateModal,
     tabCtxMenu,
     tabs,
@@ -1535,6 +1587,66 @@ function App() {
     [current.content, showPreviewPane]
   )
   const displayLang = (lang: string) => (lang === 'Plain Text' ? t.plainText : lang)
+
+  const paletteCommands: PaletteCommand[] = useMemo(
+    () => [
+      { id: 'new', category: t.menuFile, label: t.newTab, shortcut: mac ? '⌘N' : 'Ctrl+N', run: createTab },
+      { id: 'open', category: t.menuFile, label: t.openFile, shortcut: mac ? '⌘O' : 'Ctrl+O', run: () => void handleOpenFile() },
+      { id: 'folder', category: t.menuFile, label: t.openFolder, run: () => void handleOpenWorkspaceFolder() },
+      { id: 'save', category: t.menuFile, label: t.save, shortcut: mac ? '⌘S' : 'Ctrl+S', run: () => void handleSave() },
+      { id: 'saveas', category: t.menuFile, label: t.saveAs, shortcut: mac ? '⇧⌘S' : 'Ctrl+Shift+S', run: () => void handleSaveAs() },
+      { id: 'reopen', category: t.menuFile, label: t.reopenClosed, shortcut: mac ? '⇧⌘T' : 'Ctrl+Shift+T', run: reopenClosedTab },
+      { id: 'exporthtml', category: t.menuFile, label: t.exportHtml, run: () => void handleExportHtml() },
+      { id: 'find', category: t.menuEdit, label: t.findReplace, shortcut: mac ? '⌘F' : 'Ctrl+F', run: () => { setFindTab('find'); setShowFind(true) } },
+      { id: 'findfiles', category: t.menuEdit, label: locale === 'zh' ? '文件中查找' : 'Find in Files', shortcut: mac ? '⇧⌘F' : 'Ctrl+Shift+F', run: () => { setFindTab('files'); setShowFind(true) } },
+      { id: 'goto', category: t.menuEdit, label: t.gotoLine, shortcut: mac ? '⌘G' : 'Ctrl+G', run: () => { setShowGoto(true); setGotoInput(String(cursor.line)) } },
+      { id: 'fmtjson', category: t.menuEdit, label: t.formatJson, run: () => runTool('formatJson') },
+      { id: 'minjson', category: t.menuEdit, label: t.minifyJson, run: () => runTool('minifyJson') },
+      { id: 'fmtpy', category: t.menuEdit, label: t.formatPyDict, run: () => runTool('formatPyDict') },
+      { id: 'minpy', category: t.menuEdit, label: t.minifyPyDict, run: () => runTool('minifyPyDict') },
+      { id: 'py2json', category: t.menuEdit, label: t.pyToJson, run: () => runTool('pyToJson') },
+      { id: 'json2py', category: t.menuEdit, label: t.jsonToPy, run: () => runTool('jsonToPy') },
+      { id: 'sort', category: t.menuEdit, label: t.sortLines, run: () => runTool('sort') },
+      { id: 'dedupe', category: t.menuEdit, label: t.dedupeLines, run: () => runTool('dedupe') },
+      { id: 'remempty', category: t.menuEdit, label: t.removeEmpty, run: () => runTool('removeEmpty') },
+      { id: 'trim', category: t.menuEdit, label: t.trimSpaces, run: () => runTool('trim') },
+      { id: 't2s', category: t.menuEdit, label: t.tabsToSpaces, run: convertTabsToSpaces },
+      { id: 's2t', category: t.menuEdit, label: t.spacesToTabs, run: convertSpacesToTabs },
+      { id: 'bm', category: t.menuEdit, label: t.toggleBookmark, shortcut: mac ? '⌘F2' : 'Ctrl+F2', run: () => toggleBookmarkAtLine(cursor.line) },
+      { id: 'bmcopy', category: t.menuEdit, label: t.copyBookmarks, run: () => void copyBookmarkedLines() },
+      { id: 'bmdel', category: t.menuEdit, label: t.deleteBookmarks, run: deleteBookmarkedLines },
+      { id: 'tree', category: t.menuView, label: t.toggleSidebar, shortcut: mac ? '⌘B' : 'Ctrl+B', run: () => setShowTree((v) => !v) },
+      { id: 'wrap', category: t.menuView, label: t.wordWrap, shortcut: mac ? '⌥Z' : 'Alt+Z', run: () => setWordWrap((v) => !v) },
+      { id: 'theme', category: t.menuView, label: t.appearance, run: () => setDark((v) => !v) },
+      { id: 'lang', category: t.menuView, label: t.uiLang, run: () => setLocale((l) => (l === 'zh' ? 'en' : 'zh')) },
+      { id: 'difftab', category: t.menuView, label: t.diffWithNextTab, run: handleDiffWithOtherTab },
+      { id: 'diffdisk', category: t.menuView, label: t.diffWithDisk, run: () => void handleDiffWithDisk() },
+      { id: 'tail', category: t.menuView, label: t.tailMode, run: () => setTailing((v) => !v) },
+      { id: 'update', category: t.menuHelp, label: t.checkUpdates, run: () => void handleCheckUpdates() },
+    ],
+    [
+      convertSpacesToTabs,
+      convertTabsToSpaces,
+      copyBookmarkedLines,
+      createTab,
+      cursor.line,
+      deleteBookmarkedLines,
+      handleCheckUpdates,
+      handleDiffWithDisk,
+      handleDiffWithOtherTab,
+      handleExportHtml,
+      handleOpenFile,
+      handleOpenWorkspaceFolder,
+      handleSave,
+      handleSaveAs,
+      locale,
+      mac,
+      reopenClosedTab,
+      runTool,
+      t,
+      toggleBookmarkAtLine,
+    ]
+  )
 
   return (
     <div className={dark ? 'app dark' : 'app'}>
@@ -1767,6 +1879,10 @@ function App() {
             </button>
             {openMenu === 'view' && (
               <div className="menu-dropdown glass-float">
+                <button onClick={() => { setOpenMenu(null); setShowPalette(true) }}>
+                  <span>{t.commandPalette}</span><kbd>{mac ? '⇧⌘P' : 'Ctrl+Shift+P'}</kbd>
+                </button>
+                <div className="pop-sep" />
                 <button onClick={() => { setShowTree((v) => !v); setOpenMenu(null) }}>
                   <span>{t.toggleSidebar}</span><em>{showTree ? t.on : t.off}</em>
                 </button>
@@ -1927,6 +2043,13 @@ function App() {
           setCtxMenu({ x: Math.max(8, x), y: Math.max(8, y) })
         }}
       >
+        <CommandPalette
+          open={showPalette}
+          commands={paletteCommands}
+          locale={locale}
+          onClose={() => setShowPalette(false)}
+        />
+
         <FindDialog
           open={showFind}
           activeTab={findTab}
@@ -2161,6 +2284,8 @@ function App() {
             dark={dark}
             wordWrap={wordWrap}
             fontSize={fontSize}
+            tabSize={tabSize}
+            useTabs={useTabs}
             gotoLine={gotoLine}
             selectionRange={selectionRange}
             searchHighlights={searchHighlights}
@@ -2291,6 +2416,38 @@ function App() {
                     {lang === current.language && <Check size={12} />}
                   </button>
                 ))}
+              </div>
+            )}
+          </div>
+          <div className="lang-wrap" ref={indentMenuRef}>
+            <button
+              className="status-btn lang-trigger"
+              onClick={() => {
+                setShowLangMenu(false)
+                setShowEncMenu(false)
+                setShowIndentMenu((v) => !v)
+              }}
+            >
+              <span>{useTabs ? t.indentTabs(tabSize) : t.indentSpaces(tabSize)}</span>
+              <ChevronUp size={11} />
+            </button>
+            {showIndentMenu && (
+              <div className="lang-popover glass-float">
+                <button className={!useTabs && tabSize === 2 ? 'selected' : ''} onClick={() => { setUseTabs(false); setTabSize(2); setShowIndentMenu(false) }}>
+                  <span>{t.indentSpaces(2)}</span>
+                  {!useTabs && tabSize === 2 && <Check size={12} />}
+                </button>
+                <button className={!useTabs && tabSize === 4 ? 'selected' : ''} onClick={() => { setUseTabs(false); setTabSize(4); setShowIndentMenu(false) }}>
+                  <span>{t.indentSpaces(4)}</span>
+                  {!useTabs && tabSize === 4 && <Check size={12} />}
+                </button>
+                <button className={useTabs ? 'selected' : ''} onClick={() => { setUseTabs(true); setTabSize(4); setShowIndentMenu(false) }}>
+                  <span>{t.indentTabs(4)}</span>
+                  {useTabs && <Check size={12} />}
+                </button>
+                <div className="pop-sep" />
+                <button onClick={convertTabsToSpaces}><span>{t.tabsToSpaces}</span></button>
+                <button onClick={convertSpacesToTabs}><span>{t.spacesToTabs}</span></button>
               </div>
             )}
           </div>
