@@ -1103,6 +1103,19 @@ function App() {
     insertTextAtCursor(crypto.randomUUID())
   }, [insertTextAtCursor])
 
+  const wrapSelectionWith = useCallback(
+    (before: string, after: string, placeholder: string) => {
+      setCtxMenu(null)
+      setOpenMenu(null)
+      const from = Math.max(0, Math.min(cursor.selFrom, current.content.length))
+      const to = Math.max(from, Math.min(cursor.selTo, current.content.length))
+      const sel = current.content.slice(from, to) || placeholder
+      const next = current.content.slice(0, from) + before + sel + after + current.content.slice(to)
+      updateCurrent({ content: next, dirty: true })
+    },
+    [current.content, cursor.selFrom, cursor.selTo, updateCurrent]
+  )
+
 
   const cloneTabById = useCallback((id: string) => {
     setTabCtxMenu(null)
@@ -2702,6 +2715,25 @@ function App() {
                 <button onClick={insertDateTime}><span>{t.insertDateTime}</span><kbd>F5</kbd></button>
                 <button onClick={insertUuid}><span>{t.insertUuid}</span></button>
                 <button onClick={() => void copyAsMarkdownBlock()}><span>{t.copyAsMd}</span></button>
+            {isMarkdown && (
+              <>
+                <div className="pop-sep" />
+                <button onClick={() => wrapSelectionWith('**', '**', locale === 'zh' ? '加粗文本' : 'bold')}>
+                  <span>{locale === 'zh' ? 'Markdown 加粗 (**…**)' : 'Markdown Bold (**…**)'}</span>
+                </button>
+                <button onClick={() => wrapSelectionWith('`', '`', 'code')}>
+                  <span>{locale === 'zh' ? 'Markdown 行内代码 (`…`)' : 'Markdown Inline Code (`…`)'}</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setCtxMenu(null)
+                    insertTextAtCursor('| Col 1 | Col 2 | Col 3 |\n| :--- | :--- | :--- |\n|  |  |  |\n')
+                  }}
+                >
+                  <span>{locale === 'zh' ? '插入 Markdown 表格' : 'Insert Markdown Table'}</span>
+                </button>
+              </>
+            )}
                 {isMarkdown && (
                   <button onClick={insertMarkdownToc}><span>{t.insertToc}</span></button>
                 )}

@@ -197,10 +197,39 @@ const joinLinesCmd: Command = (view) => {
   return true
 }
 
+const insertLineBelowCmd: Command = (view) => {
+  const sel = view.state.selection.main
+  const line = view.state.doc.lineAt(sel.head)
+  const indent = (line.text.match(/^[ \t]*/) || [''])[0]
+  const insert = '\n' + indent
+  view.dispatch({
+    changes: { from: line.to, to: line.to, insert },
+    selection: { anchor: line.to + insert.length },
+    scrollIntoView: true,
+  })
+  return true
+}
+
+const insertLineAboveCmd: Command = (view) => {
+  const sel = view.state.selection.main
+  const line = view.state.doc.lineAt(sel.head)
+  const indent = (line.text.match(/^[ \t]*/) || [''])[0]
+  const insert = indent + '\n'
+  view.dispatch({
+    changes: { from: line.from, to: line.from, insert },
+    selection: { anchor: line.from + indent.length },
+    scrollIntoView: true,
+  })
+  return true
+}
+
 const notepadPPKeymap = keymap.of([
   indentWithTab,
   { key: 'Mod-d', run: copyLineDown },
   { key: 'Mod-l', run: deleteLine },
+  { key: 'Mod-Shift-k', run: deleteLine },
+  { key: 'Mod-Enter', run: insertLineBelowCmd },
+  { key: 'Mod-Shift-Enter', run: insertLineAboveCmd },
   { key: 'Mod-Shift-ArrowUp', run: moveLineUp },
   { key: 'Mod-Shift-ArrowDown', run: moveLineDown },
   { key: 'Alt-ArrowUp', run: moveLineUp },
