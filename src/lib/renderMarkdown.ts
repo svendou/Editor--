@@ -115,6 +115,7 @@ export function renderMarkdown(md: string): string {
     const fence = line.match(/^```([\w-]*)\s*$/)
     if (fence) {
       const lang = escapeHtml(fence[1] || '')
+      const label = lang || 'text'
       const buf: string[] = []
       i += 1
       while (i < lines.length && !/^```\s*$/.test(lines[i])) {
@@ -122,7 +123,9 @@ export function renderMarkdown(md: string): string {
         i += 1
       }
       i += 1
-      out.push(`<pre><code class="lang-${lang}">${buf.join('\n')}</code></pre>`)
+      out.push(
+        `<div class="md-code-block"><div class="md-code-head"><span>${label}</span><button type="button" class="md-copy-btn" data-copy-code="1">Copy</button></div><pre><code class="lang-${lang}">${buf.join('\n')}</code></pre></div>`
+      )
       continue
     }
 
@@ -202,4 +205,17 @@ export function renderMarkdown(md: string): string {
   }
 
   return out.join('\n')
+}
+
+
+export function estimateMarkdownReading(md: string): { words: number; minutes: number } {
+  const plain = md
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`[^`]+`/g, ' ')
+    .replace(/[#>*_~\-\[\]()|]/g, ' ')
+  const cjk = (plain.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) || []).length
+  const latin = (plain.replace(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, ' ').match(/[A-Za-z0-9_]+/g) || []).length
+  const words = cjk + latin
+  const minutes = Math.max(1, Math.round(cjk / 350 + latin / 220))
+  return { words, minutes }
 }

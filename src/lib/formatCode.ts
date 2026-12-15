@@ -105,3 +105,34 @@ export function minifyXmlHtml(src: string): string {
     .replace(/\s{2,}/g, ' ')
     .trim()
 }
+
+
+export function detectIndentation(content: string): { kind: 'tabs' | 'spaces'; size: number } | null {
+  const lines = content.split(/\r?\n/)
+  let tabLines = 0
+  let space2 = 0
+  let space4 = 0
+  let checked = 0
+
+  for (let i = 0; i < lines.length && checked < 400; i += 1) {
+    const line = lines[i]
+    if (!line || line.trim().length === 0) continue
+    checked += 1
+    if (line.startsWith('\t')) {
+      tabLines += 1
+    } else {
+      const m = line.match(/^( +)\S/)
+      if (m) {
+        const len = m[1].length
+        if (len === 2 || (len % 2 === 0 && len % 4 !== 0)) space2 += 1
+        else if (len % 4 === 0) space4 += 1
+      }
+    }
+  }
+
+  const total = tabLines + space2 + space4
+  if (total < 3) return null
+  if (tabLines > space2 + space4) return { kind: 'tabs', size: 4 }
+  if (space2 >= space4) return { kind: 'spaces', size: 2 }
+  return { kind: 'spaces', size: 4 }
+}

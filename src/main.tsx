@@ -23,7 +23,7 @@ import { FindDialog, type FindTab, type SearchMode } from './components/FindDial
 import { HexView } from './components/HexView'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
 import { extractSymbols } from './lib/extractSymbols'
-import { formatSql, formatXmlHtml, minifyXmlHtml } from './lib/formatCode'
+import { detectIndentation, formatSql, formatXmlHtml, minifyXmlHtml } from './lib/formatCode'
 import { I18N, type Locale } from './lib/i18n'
 import {
   base64DecodeUtf8,
@@ -36,7 +36,7 @@ import {
 } from './lib/devTools'
 import { formatPythonDict, jsonToPythonDict, minifyPythonDict, pythonDictToJson } from './lib/pythonDict'
 import { jsonToYaml, yamlToJson } from './lib/yamlJson'
-import { renderMarkdown } from './lib/renderMarkdown'
+import { estimateMarkdownReading, renderMarkdown } from './lib/renderMarkdown'
 import {
   closeWindow,
   downloadAndInstallUpdate,
@@ -612,6 +612,38 @@ function App() {
     })
   }, [active])
 
+  const closeSavedTabs = useCallback(() => {
+    setTabCtxMenu(null)
+    setOpenMenu(null)
+    let removedCount = 0
+    setTabs((prev) => {
+      const kept = prev.filter((tb) => tb.dirty || tb.pinned)
+      const removable = prev.filter((tb) => !tb.dirty && !tb.pinned)
+      if (removable.length === 0) return prev
+      // Keep at least 1 tab open (prefer active if all would be closed)
+      if (kept.length === 0) {
+        const keepOne = prev.find((tb) => tb.id === active) ?? prev[0]
+        const actuallyRemoved = prev.filter((tb) => tb.id !== keepOne.id)
+        removedCount = actuallyRemoved.length
+        for (const tb of actuallyRemoved) {
+          if (tb.path || tb.content.length > 0) {
+            closedTabsRef.current = [tb, ...closedTabsRef.current].slice(0, 15)
+          }
+        }
+        return [keepOne]
+      }
+      removedCount = removable.length
+      for (const tb of removable) {
+        if (tb.path || tb.content.length > 0) {
+          closedTabsRef.current = [tb, ...closedTabsRef.current].slice(0, 15)
+        }
+      }
+      if (!kept.some((tb) => tb.id === active)) setActive(kept[0].id)
+      return kept
+    })
+    notify(t.closedSavedCount(removedCount))
+  }, [active, notify, t])
+
   const openOpenedFile = useCallback(
     (opened: { path: string; name: string; content: string; encoding: string; lineEnding: string; mtime?: number }) => {
       setTabs((prev) => {
@@ -639,6 +671,10 @@ function App() {
         if (prev.length === 1 && !prev[0].path && !prev[0].dirty && prev[0].content === '') {
           setActive(id)
           return [newTab]
+        }
+        const detected = detectIndentation(opened.content)
+        if (detected && detected.kind === 'spaces' && (detected.size === 2 || detected.size === 4)) {
+          setTabSize(detected.size)
         }
         setActive(id)
         return [...prev, newTab]
@@ -1694,6 +1730,38 @@ function App() {
     })
   }, [current.content, current.id, current.name, notify, t.needTwoTabs, tabs])
 
+  const handleDiffWithClipboard = useCallback(async () => {
+    setOpenMenu(null)
+    setCtxMenu(null)
+    try {
+      const clip = await navigator.clipboard.readText()
+      if (!clip) {
+        notify(t.clipboardEmpty)
+        return
+      }
+      setDiffState({
+        leftTitle: locale === 'zh' ? '剪贴板 (Clipboard)' : 'Clipboard',
+        rightTitle: current.name,
+        leftText: clip,
+        rightText: current.content,
+      })
+    } catch {
+      notify(t.clipboardEmpty)
+    }
+  }, [current.content, current.name, locale, notify, t.clipboardEmpty])
+
+  const handleDetectIndent = useCallback(() => {
+    setOpenMenu(null)
+    const detected = detectIndentation(current.content)
+    if (!detected) {
+      notify(t.indentUnclear)
+      return
+    }
+    setTabSize(detected.size)
+    const label = detected.kind === 'tabs' ? 'Tabs' : `${detected.size} Spaces`
+    notify(t.detectedIndent(label))
+  }, [current.content, notify, t])
+
 
   const splitTab = useMemo(
     () => (splitTabId ? tabs.find((tb) => tb.id === splitTabId) ?? null : null),
@@ -2173,6 +2241,9 @@ function App() {
       { id: 'split', category: t.menuView, label: t.splitEditor, shortcut: mac ? '⌘\\' : 'Ctrl+\\', run: toggleSplitEditor },
       { id: 'difftab', category: t.menuView, label: t.diffWithNextTab, run: handleDiffWithOtherTab },
       { id: 'diffdisk', category: t.menuView, label: t.diffWithDisk, run: () => void handleDiffWithDisk() },
+      { id: 'diffclip', category: t.menuView, label: t.diffWithClipboard, run: () => void handleDiffWithClipboard() },
+      { id: 'detectindent', category: t.menuEdit, label: t.detectIndent, run: handleDetectIndent },
+      { id: 'closesaved', category: t.menuFile, label: t.closeSavedTabs, run: closeSavedTabs },
       { id: 'hex', category: t.menuView, label: t.hexView, run: () => setShowHex((v) => !v) },
       { id: 'tail', category: t.menuView, label: t.tailMode, run: () => setTailing((v) => !v) },
       { id: 'shortcuts', category: t.menuHelp, label: t.shortcutsHelp, run: () => setShowShortcuts(true) },
@@ -2186,6 +2257,9 @@ function App() {
       cursor.line,
       deleteBookmarkedLines,
       handleCheckUpdates,
+      closeSavedTabs,
+      handleDetectIndent,
+      handleDiffWithClipboard,
       handleDiffWithDisk,
       handleDiffWithOtherTab,
       handleExportHtml,
@@ -2510,6 +2584,7 @@ function App() {
                 </button>
                 <button onClick={handleDiffWithOtherTab}><span>{t.diffWithNextTab}</span></button>
                 <button onClick={() => void handleDiffWithDisk()}><span>{t.diffWithDisk}</span></button>
+                <button onClick={() => void handleDiffWithClipboard()}><span>{t.diffWithClipboard}</span></button>
                 <button onClick={() => { setShowHex((v) => !v); setOpenMenu(null) }}>
                   <span>{t.hexView}</span><em>{showHex ? t.on : t.off}</em>
                 </button>
@@ -2606,6 +2681,7 @@ function App() {
             </button>
             <button onClick={() => closeOtherTabs(targetTab.id)}><span>{t.closeOthers}</span></button>
             <button onClick={() => closeRightTabs(targetTab.id)}><span>{t.closeRight}</span></button>
+            <button onClick={closeSavedTabs}><span>{t.closeSavedTabs}</span></button>
             <div className="pop-sep" />
             <button onClick={reopenClosedTab}><span>{t.reopenClosed}</span><kbd>{mac ? '⇧⌘T' : 'Ctrl+Shift+T'}</kbd></button>
             {targetTab.path && (
@@ -3093,11 +3169,33 @@ function App() {
             onCursorChange={setCursor}
           />
         )}
-        {showPreviewPane && (
-          <aside ref={mdPreviewRef} className={'md-preview ' + (mdMode === 'preview' ? 'md-preview-full' : '')}>
-            <article className="md-doc" dangerouslySetInnerHTML={{ __html: previewHtml }} />
-          </aside>
-        )}
+        {showPreviewPane && (() => {
+          const mdMeta = estimateMarkdownReading(current.content)
+          return (
+            <aside
+              ref={mdPreviewRef}
+              className={'md-preview ' + (mdMode === 'preview' ? 'md-preview-full' : '')}
+              onClick={(e) => {
+                const target = e.target as HTMLElement | null
+                const btn = target?.closest?.('.md-copy-btn') as HTMLButtonElement | null
+                if (!btn) return
+                const code = btn.closest('.md-code-block')?.querySelector('pre code')?.textContent ?? ''
+                if (!code) return
+                void navigator.clipboard.writeText(code).then(() => {
+                  const prev = btn.textContent
+                  btn.textContent = '✓'
+                  notify(t.copiedCodeBlock)
+                  window.setTimeout(() => {
+                    btn.textContent = prev || 'Copy'
+                  }, 1200)
+                })
+              }}
+            >
+              <div className="md-meta-pill">{t.mdReadingMeta(mdMeta.words, mdMeta.minutes)}</div>
+              <article className="md-doc" dangerouslySetInnerHTML={{ __html: previewHtml }} />
+            </aside>
+          )
+        })()}
         {splitTab && !showPreviewPane && (
           <section className="split-pane">
             <div className="split-pane-head">
