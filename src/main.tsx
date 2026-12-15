@@ -621,6 +621,25 @@ function App() {
     [current.id, notify, t.readOnlyOff, t.readOnlyOn, tabs]
   )
 
+  const openParentFolderInSidebar = useCallback(
+    async (filePath?: string) => {
+      setTabCtxMenu(null)
+      setOpenMenu(null)
+      const p = filePath ?? current.path
+      if (!p || !isTauri()) {
+        notify(t.noDiskFile)
+        return
+      }
+      const sep = p.includes('\\') ? '\\' : '/'
+      const idx = p.lastIndexOf(sep)
+      if (idx <= 0) return
+      const dir = p.slice(0, idx)
+      setShowTree(true)
+      await loadWorkspaceDir(dir)
+    },
+    [current.path, loadWorkspaceDir, notify, t.noDiskFile]
+  )
+
   const reorderTabs = useCallback((fromId: string, toId: string) => {
     if (fromId === toId) return
     setTabs((prev) => {
@@ -2316,6 +2335,8 @@ function App() {
     const text = current.content
     const chars = text.length
     const noSpace = text.replace(/\s/g, '').length
+    const cjk = (text.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) || []).length
+    const nonEmpty = text.split(/\r?\n/).filter((l) => l.trim().length > 0).length
     const words = (text.trim().match(/\S+/g) || []).length
     const bytes = new TextEncoder().encode(text).length
     const sizeLabel =
@@ -2324,7 +2345,7 @@ function App() {
         : bytes >= 1024
           ? `${(bytes / 1024).toFixed(1)} KB`
           : `${bytes} B`
-    return { lines: lineCount, chars, noSpace, words, sizeLabel }
+    return { lines: lineCount, nonEmpty, chars, noSpace, cjk, words, sizeLabel }
   }, [current.content, lineCount, showStats])
 
   const paletteCommands: PaletteCommand[] = useMemo(
@@ -2387,6 +2408,7 @@ function App() {
       { id: 'bmdel', category: t.menuEdit, label: t.deleteBookmarks, run: deleteBookmarkedLines },
       { id: 'zen', category: t.menuView, label: t.zenMode, shortcut: 'F11', run: () => setZenMode((v) => !v) },
       { id: 'readonly', category: t.menuEdit, label: t.toggleReadOnly, run: () => toggleReadOnlyTab() },
+      { id: 'parentdir', category: t.menuView, label: t.openParentInSidebar, run: () => void openParentFolderInSidebar() },
       { id: 'f5date', category: t.menuEdit, label: t.insertDateTime, shortcut: 'F5', run: insertDateTime },
       { id: 'uuid', category: t.menuEdit, label: t.insertUuid, run: insertUuid },
       { id: 'copymd', category: t.menuEdit, label: t.copyAsMd, run: () => void copyAsMarkdownBlock() },
@@ -2440,6 +2462,7 @@ function App() {
       smartFormatDocument,
       t,
       toggleBookmarkAtLine,
+      openParentFolderInSidebar,
       toggleReadOnlyTab,
       toggleSplitEditor,
     ]
@@ -2937,6 +2960,9 @@ function App() {
                 >
                   <span>{t.revealInFolder}</span>
                 </button>
+                <button onClick={() => void openParentFolderInSidebar(targetTab.path!)}>
+                  <span>{t.openParentInSidebar}</span>
+                </button>
               </>
             )}
           </div>
@@ -3052,10 +3078,12 @@ function App() {
                 <button className="mini-btn" onClick={() => setShowStats(false)}><X size={14} /></button>
               </div>
               <div className="stats-grid">
-                <div><span>{t.statLines}</span><b>{docStats.lines}</b></div>
-                <div><span>{t.statWords}</span><b>{docStats.words}</b></div>
-                <div><span>{t.statChars}</span><b>{docStats.chars}</b></div>
-                <div><span>{t.statNoSpace}</span><b>{docStats.noSpace}</b></div>
+                <div><span>{t.statLines}</span><b>{docStats.lines.toLocaleString()}</b></div>
+                <div><span>{t.statNonEmpty}</span><b>{docStats.nonEmpty.toLocaleString()}</b></div>
+                <div><span>{t.statWords}</span><b>{docStats.words.toLocaleString()}</b></div>
+                <div><span>{t.statCjk}</span><b>{docStats.cjk.toLocaleString()}</b></div>
+                <div><span>{t.statChars}</span><b>{docStats.chars.toLocaleString()}</b></div>
+                <div><span>{t.statNoSpace}</span><b>{docStats.noSpace.toLocaleString()}</b></div>
                 <div><span>{t.statBytes}</span><b>{docStats.sizeLabel}</b></div>
                 <div><span>{t.encodingTitle}</span><b>{current.encoding} · {current.lineEnding}</b></div>
               </div>
