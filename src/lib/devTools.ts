@@ -128,3 +128,11 @@ export function toggleCamelSnake(text: string): string {
   }
   return text.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
 }
+
+
+export function stripAnsiCodes(text: string): string {
+  // Strip CSI & OSC terminal escape sequences (colors, cursor codes, hyperlinks)
+  return text
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+}

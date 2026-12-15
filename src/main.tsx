@@ -34,6 +34,7 @@ import {
   jsonStringUnescape,
   linesToCommaList,
   linesToSqlIn,
+  stripAnsiCodes,
   toggleCamelSnake,
   unicodeEscape,
   unicodeUnescape,
@@ -487,6 +488,37 @@ function App() {
     setTabs((prev) => [...prev, nextTab])
     setActive(nextTab.id)
   }, [t.untitled, tabs.length])
+
+  const createTabFromClipboard = useCallback(async () => {
+    setOpenMenu(null)
+    try {
+      const clip = await navigator.clipboard.readText()
+      if (!clip) {
+        notify(t.clipboardEmpty)
+        return
+      }
+      const id = crypto.randomUUID()
+      const name = `Clipboard-${tabs.length + 1}`
+      const lang = detectLanguage(name, clip)
+      setTabs((prev) => [
+        ...prev,
+        {
+          id,
+          name,
+          path: null,
+          content: clip,
+          dirty: true,
+          language: lang,
+          languageManual: false,
+          encoding: 'UTF-8',
+          lineEnding: clip.includes('\r\n') ? 'CRLF' : 'LF',
+        },
+      ])
+      setActive(id)
+    } catch {
+      notify(t.clipboardEmpty)
+    }
+  }, [notify, t.clipboardEmpty, tabs.length])
 
   const forceCloseTab = useCallback(
     (id: string) => {
@@ -1068,7 +1100,7 @@ function App() {
   }, [current.content, notify, t.insertedToc, updateCurrent])
 
   const runDevTool = useCallback(
-    (kind: 'b64e' | 'b64d' | 'urle' | 'urld' | 'ts' | 'csv' | 'sql' | 'ue' | 'ud' | 'jesc' | 'junesc' | 'jwt' | 'case') => {
+    (kind: 'b64e' | 'b64d' | 'urle' | 'urld' | 'ts' | 'csv' | 'sql' | 'ue' | 'ud' | 'jesc' | 'junesc' | 'jwt' | 'case' | 'ansi') => {
       setOpenMenu(null)
       const hasSel = cursor.selTo > cursor.selFrom
       const target = hasSel ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content
@@ -1086,6 +1118,7 @@ function App() {
         junesc: t.jsonStrUnesc,
         jwt: t.decodeJwt,
         case: t.camelSnake,
+        ansi: t.stripAnsi,
       }
       try {
         let out = target
@@ -1102,6 +1135,7 @@ function App() {
         else if (kind === 'junesc') out = jsonStringUnescape(target)
         else if (kind === 'jwt') out = decodeJwtToken(target)
         else if (kind === 'case') out = toggleCamelSnake(target)
+        else if (kind === 'ansi') out = stripAnsiCodes(target)
 
         const nextContent = hasSel
           ? current.content.slice(0, cursor.selFrom) + out + current.content.slice(cursor.selTo)
@@ -2254,6 +2288,8 @@ function App() {
       { id: 'junesc', category: t.menuEdit, label: t.jsonStrUnesc, run: () => runDevTool('junesc') },
       { id: 'jwt', category: t.menuEdit, label: t.decodeJwt, run: () => runDevTool('jwt') },
       { id: 'case', category: t.menuEdit, label: t.camelSnake, run: () => runDevTool('case') },
+      { id: 'ansi', category: t.menuEdit, label: t.stripAnsi, run: () => runDevTool('ansi') },
+      { id: 'newclip', category: t.menuFile, label: t.newTabFromClipboard, run: () => void createTabFromClipboard() },
       { id: 't2s', category: t.menuEdit, label: t.tabsToSpaces, run: convertTabsToSpaces },
       { id: 's2t', category: t.menuEdit, label: t.spacesToTabs, run: convertSpacesToTabs },
       { id: 'bm', category: t.menuEdit, label: t.toggleBookmark, shortcut: mac ? '⌘F2' : 'Ctrl+F2', run: () => toggleBookmarkAtLine(cursor.line) },
@@ -2286,6 +2322,7 @@ function App() {
       convertTabsToSpaces,
       copyBookmarkedLines,
       createTab,
+      createTabFromClipboard,
       cursor.line,
       deleteBookmarkedLines,
       handleCheckUpdates,
@@ -2452,6 +2489,7 @@ function App() {
               <div className="menu-dropdown glass-float">
                 <button onClick={createTab}><span>{t.newTab}</span><kbd>{mac ? '⌘N' : 'Ctrl+N'}</kbd></button>
                 <button onClick={() => { setOpenMenu(null); setQuickMode('files') }}><span>{t.quickOpen}</span><kbd>{mac ? '⌘P' : 'Ctrl+P'}</kbd></button>
+                <button onClick={() => void createTabFromClipboard()}><span>{t.newTabFromClipboard}</span></button>
                 <button onClick={() => void handleOpenFile()}><span>{t.openFile}</span><kbd>{mac ? '⌘O' : 'Ctrl+O'}</kbd></button>
                 <button onClick={() => void handleOpenWorkspaceFolder()}><span>{t.openFolder}</span></button>
                 <button onClick={reopenClosedTab}><span>{t.reopenClosed}</span><kbd>{mac ? '⇧⌘T' : 'Ctrl+Shift+T'}</kbd></button>
@@ -2551,6 +2589,7 @@ function App() {
                 <button onClick={() => runDevTool('junesc')}><span>{t.jsonStrUnesc}</span></button>
                 <button onClick={() => runDevTool('jwt')}><span>{t.decodeJwt}</span></button>
                 <button onClick={() => runDevTool('case')}><span>{t.camelSnake}</span></button>
+                <button onClick={() => runDevTool('ansi')}><span>{t.stripAnsi}</span></button>
                 <div className="pop-sep" />
                 <button onClick={insertDateTime}><span>{t.insertDateTime}</span><kbd>F5</kbd></button>
                 <button onClick={insertUuid}><span>{t.insertUuid}</span></button>

@@ -26,7 +26,7 @@
 - **Developer Swiss-Army Text Tools**:
   - Universal **Smart Format Document (`Alt+Shift+F` / `⌥⇧F`)**: auto-formats JSON, Python Dict, SQL, XML, and HTML.
   - **JSON ↔ YAML**, **Python Dict ↔ JSON**, **SQL Formatter**, **XML/HTML Pretty & Minify**.
-  - **UTF-8 Base64**, **URL Encode/Decode**, **Unix Timestamp ↔ Date**, **Lines → Comma List / SQL `IN (...)`**, **Insert Date/Time (`F5`)**, **Insert UUID**, **Auto-Detect Indentation**, Tab ↔ Spaces, Show Whitespace.
+  - **UTF-8 Base64**, **URL Encode/Decode**, **Unicode (`\uXXXX` ↔ Text)**, **JSON String Escape/Unescape**, **JWT Token Decoder**, **`camelCase ↔ snake_case`**, **Strip ANSI Escape Codes**, **Unix Timestamp ↔ Date**, **Lines → Comma List / SQL `IN (...)`**, **New Tab from Clipboard**, **Insert Date/Time (`F5`)**, **Insert UUID**, **Auto-Detect Indentation**, Tab ↔ Spaces, Show Whitespace.
 - **Multi-Encoding & Reliability**:
   - Auto-detect & lossless conversion for `UTF-8`, `UTF-8 BOM`, `GBK`, `GB18030`, `Big5`, `Shift_JIS`, `UTF-16LE/BE`, `Windows-1252`.
   - Single-instance multi-tab reuse, drag-and-drop open, external change detection, Large File mode (> 5MB), Live Tail (`tail -f`), Save All (`Ctrl/Cmd + Alt + S`), and in-app **Auto-Updater** with progress bar.
