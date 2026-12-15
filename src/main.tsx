@@ -76,7 +76,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '1.1.3'
+const APP_VERSION = '1.1.4'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -1878,6 +1878,7 @@ function App() {
   const detectTimerRef = useRef<number | null>(null)
   const handleEditorChange = useCallback(
     (nextContent: string) => {
+      if (nextContent === current.content.replace(/\r\n?/g, '\n')) return
       updateCurrent({ content: nextContent, dirty: true })
       if (!current.languageManual && !current.largeFile) {
         if (detectTimerRef.current) window.clearTimeout(detectTimerRef.current)
@@ -1889,7 +1890,7 @@ function App() {
         }, 150)
       }
     },
-    [current.id, current.languageManual, current.largeFile, current.name, updateCurrent, updateTabById]
+    [current.content, current.id, current.languageManual, current.largeFile, current.name, updateCurrent, updateTabById]
   )
 
   const submitGotoLine = useCallback(() => {

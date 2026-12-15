@@ -328,6 +328,7 @@ export function CodeEditor({
   const onScrollRatioRef = useRef(onScrollRatio)
   onScrollRatioRef.current = onScrollRatio
   const activeTabRef = useRef(tabId)
+  const syncingRef = useRef(false)
 
   onChangeRef.current = onChange
   onCursorRef.current = onCursorChange
@@ -337,7 +338,7 @@ export function CodeEditor({
     if (!host) return
 
     const updateListener = EditorView.updateListener.of((update) => {
-      if (update.docChanged) {
+      if (update.docChanged && !syncingRef.current) {
         onChangeRef.current(update.state.doc.toString())
       }
       if (update.selectionSet || update.docChanged) {
@@ -400,20 +401,35 @@ export function CodeEditor({
     const view = viewRef.current
     if (!view) return
     const currentDoc = view.state.doc.toString()
+    const normalizedValue = value.replace(/\r\n?/g, '\n')
     if (activeTabRef.current !== tabId) {
       activeTabRef.current = tabId
-      view.dispatch({
-        changes: { from: 0, to: currentDoc.length, insert: value },
-        selection: { anchor: 0 },
-      })
+      if (currentDoc !== normalizedValue) {
+        syncingRef.current = true
+        try {
+          view.dispatch({
+            changes: { from: 0, to: currentDoc.length, insert: normalizedValue },
+            selection: { anchor: 0 },
+          })
+        } finally {
+          syncingRef.current = false
+        }
+      } else {
+        view.dispatch({ selection: { anchor: 0 } })
+      }
       const line = view.state.doc.lineAt(0)
       onCursorRef.current({ line: line.number, col: 1, selected: 0, selectedText: '', selFrom: 0, selTo: 0 })
       return
     }
-    if (currentDoc !== value) {
-      view.dispatch({
-        changes: { from: 0, to: currentDoc.length, insert: value },
-      })
+    if (currentDoc !== normalizedValue) {
+      syncingRef.current = true
+      try {
+        view.dispatch({
+          changes: { from: 0, to: currentDoc.length, insert: normalizedValue },
+        })
+      } finally {
+        syncingRef.current = false
+      }
     }
   }, [tabId, value])
 
