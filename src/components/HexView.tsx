@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
-import { X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Copy, X } from 'lucide-react'
 import { isTauri, readFileHex, type HexDump, type HexRow } from '../lib/tauri'
 
 interface HexViewProps {
   title: string
-  path?: string
+  path?: string | null
   content: string
   locale: 'zh' | 'en'
   onClose: () => void
@@ -39,6 +39,8 @@ export function HexView({ title, path, content, locale, onClose }: HexViewProps)
   const zh = locale === 'zh'
   const [dump, setDump] = useState<HexDump | null>(null)
   const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+  const [copied, setCopied] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -58,6 +60,30 @@ export function HexView({ title, path, content, locale, onClose }: HexViewProps)
     }
   }, [content, path])
 
+  const filteredRows = useMemo(() => {
+    if (!dump) return []
+    const q = query.trim().toLowerCase()
+    if (!q) return dump.rows
+    return dump.rows.filter(
+      (r) =>
+        r.offset.toLowerCase().includes(q) ||
+        r.hex.toLowerCase().includes(q) ||
+        r.ascii.toLowerCase().includes(q)
+    )
+  }, [dump, query])
+
+  const handleCopy = async () => {
+    if (!filteredRows.length) return
+    const text = filteredRows.map((r) => `${r.offset}  ${r.hex.padEnd(48, ' ')}  ${r.ascii}`).join('\n')
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1400)
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
   return (
     <section className="diff-view">
       <div className="diff-header">
@@ -69,9 +95,20 @@ export function HexView({ title, path, content, locale, onClose }: HexViewProps)
             </span>
           )}
         </div>
-        <button className="mini-action" onClick={onClose}>
-          <X size={13} /> {zh ? '退出 Hex 视图' : 'Exit Hex View'}
-        </button>
+        <div className="diff-actions">
+          <input
+            className="hex-filter-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={zh ? '过滤 Hex / ASCII / 偏移…' : 'Filter Hex / ASCII / Offset…'}
+          />
+          <button className="mini-action" onClick={() => void handleCopy()}>
+            <Copy size={12} /> {copied ? (zh ? '已复制' : 'Copied') : zh ? '复制 Hex' : 'Copy Hex'}
+          </button>
+          <button className="mini-action" onClick={onClose}>
+            <X size={13} /> {zh ? '退出 Hex 视图' : 'Exit Hex View'}
+          </button>
+        </div>
       </div>
       <div className="hex-body">
         <div className="hex-row hex-head">
@@ -83,8 +120,10 @@ export function HexView({ title, path, content, locale, onClose }: HexViewProps)
           <div className="results-empty">{error}</div>
         ) : !dump ? (
           <div className="results-empty">{zh ? '加载中…' : 'Loading…'}</div>
+        ) : filteredRows.length === 0 ? (
+          <div className="results-empty">{zh ? '无匹配字节行' : 'No matching hex rows'}</div>
         ) : (
-          dump.rows.map((row) => (
+          filteredRows.map((row) => (
             <div key={row.offset} className="hex-row">
               <span className="hex-off">{row.offset}</span>
               <span className="hex-bytes">{row.hex}</span>
