@@ -42,7 +42,8 @@ export function ShortcutsModal({ open, locale, mac, onClose }: ShortcutsModalPro
       title: zh ? 'Notepad++ 行编辑与书签' : 'Line Editing & Bookmarks',
       items: [
         [zh ? '复制当前行' : 'Duplicate Line', `${M}D`],
-        [zh ? '删除当前行' : 'Delete Line', `${M}L`],
+        [zh ? '删除当前行' : 'Delete Line', `${M}L / ${S}${M}K`],
+        [zh ? '下/上方插入新行' : 'Insert Line Below/Above', `${M}↵ / ${S}${M}↵`],
         [zh ? '上下移动行' : 'Move Line Up/Down', `${S}${M}↑/↓`],
         [zh ? '切换行注释' : 'Toggle Comment', `${M}Q / ${M}/`],
         [zh ? '选中转小写 / 大写' : 'lower / UPPER', `${M}U / ${S}${M}U`],

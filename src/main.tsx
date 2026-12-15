@@ -277,6 +277,9 @@ function App() {
   const [zenMode, setZenMode] = useState(false)
   const [resultsHeight, setResultsHeight] = useState(200)
   const [resultsLimit, setResultsLimit] = useState(300)
+  useEffect(() => {
+    setResultsLimit(300)
+  }, [searchResults])
   const [fontFamily, setFontFamily] = useState<'mono' | 'sans' | 'serif'>(() => {
     const f = localStorage.getItem('editormm-font-family')
     return f === 'sans' || f === 'serif' ? f : 'mono'

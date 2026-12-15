@@ -96,6 +96,15 @@ export function FindDialog(props: FindDialogProps) {
 
   if (!open) return null
 
+  let regexInvalid = false
+  if (props.searchMode === 'regex' && props.findText.length > 0) {
+    try {
+      new RegExp(props.findText, props.dotAll ? 's' : '')
+    } catch {
+      regexInvalid = true
+    }
+  }
+
   const showLiveCount =
     props.findText.length > 0 &&
     activeTab !== 'files' &&
@@ -198,13 +207,17 @@ export function FindDialog(props: FindDialogProps) {
               }
             }}
           />
-          {showLiveCount && (
+          {regexInvalid ? (
+            <span className="lg-match-badge empty" title={zh ? '正则表达式语法无效' : 'Invalid regular expression'}>
+              {zh ? '正则错误' : 'Bad Regex'}
+            </span>
+          ) : showLiveCount ? (
             <span className={'lg-match-badge ' + (props.matchCount === 0 ? 'empty' : '')}>
               {props.matchCount === 0
                 ? zh ? '无匹配' : '0'
                 : `${props.currentMatch ?? 1} / ${props.matchCount}`}
             </span>
-          )}
+          ) : null}
           {props.findText && (
             <button
               type="button"
