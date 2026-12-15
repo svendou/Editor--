@@ -38,7 +38,7 @@ export function DiffView({
     // Keep changed lines + 2 context lines around each change
     const keep = new Set<number>()
     diff.lines.forEach((row, idx) => {
-      if (row.kind !== 'same') {
+      if (row.kind !== 'equal') {
         for (let k = Math.max(0, idx - 2); k <= Math.min(diff.lines.length - 1, idx + 2); k += 1) {
           keep.add(k)
         }
