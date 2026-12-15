@@ -3032,22 +3032,28 @@ function App() {
 
         {showGoto && (
           <div className="modal-backdrop" onMouseDown={() => setShowGoto(false)}>
-            <div className="modal-card glass-float" onMouseDown={(e) => e.stopPropagation()}>
-              <div className="modal-title">{t.gotoLine}</div>
-              <div className="find-row">
-                <input
-                  ref={gotoInputRef}
-                  type="number"
-                  min={1}
-                  max={lineCount}
-                  placeholder={t.gotoPrompt(lineCount)}
-                  value={gotoInput}
-                  onChange={(e) => setGotoInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') submitGotoLine()
-                  }}
-                />
-                <button className="mini-action primary" onClick={submitGotoLine}>
+            <div className="modal-card lg-compact-modal glass-float" onMouseDown={(e) => e.stopPropagation()}>
+              <div className="settings-head">
+                <div className="modal-title">{t.gotoLine}</div>
+                <button type="button" className="mini-btn" onClick={() => setShowGoto(false)}><X size={14} /></button>
+              </div>
+              <div className="lg-goto-row">
+                <div className="lg-input-shell" style={{ flex: 1 }}>
+                  <input
+                    ref={gotoInputRef}
+                    type="number"
+                    min={1}
+                    max={lineCount}
+                    placeholder={t.gotoPrompt(lineCount)}
+                    value={gotoInput}
+                    onChange={(e) => setGotoInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') submitGotoLine()
+                      else if (e.key === 'Escape') setShowGoto(false)
+                    }}
+                  />
+                </div>
+                <button type="button" className="lg-act-btn primary" onClick={submitGotoLine}>
                   {t.jump}
                 </button>
               </div>
@@ -3057,24 +3063,28 @@ function App() {
 
         {pendingCloseTab && (
           <div className="modal-backdrop" onMouseDown={() => setPendingCloseId(null)}>
-            <div className="modal-card glass-float" onMouseDown={(e) => e.stopPropagation()}>
-              <div className="modal-title">{t.unsavedTitle}</div>
+            <div className="modal-card lg-compact-modal glass-float" onMouseDown={(e) => e.stopPropagation()}>
+              <div className="settings-head">
+                <div className="modal-title">{t.unsavedTitle}</div>
+                <button type="button" className="mini-btn" onClick={() => setPendingCloseId(null)}><X size={14} /></button>
+              </div>
               <p className="modal-desc">{t.unsavedPrompt(pendingCloseTab.name)}</p>
               <div className="modal-actions">
+                <button type="button" className="lg-act-btn" onClick={() => setPendingCloseId(null)}>
+                  {t.cancel}
+                </button>
+                <button type="button" className="lg-act-btn danger" onClick={() => forceCloseTab(pendingCloseTab.id)}>
+                  {t.dontSave}
+                </button>
                 <button
-                  className="mini-action primary"
+                  type="button"
+                  className="lg-act-btn primary"
                   onClick={async () => {
                     const ok = await saveTabById(pendingCloseTab)
                     if (ok) forceCloseTab(pendingCloseTab.id)
                   }}
                 >
                   {t.save}
-                </button>
-                <button className="mini-action danger" onClick={() => forceCloseTab(pendingCloseTab.id)}>
-                  {t.dontSave}
-                </button>
-                <button className="mini-action" onClick={() => setPendingCloseId(null)}>
-                  {t.cancel}
                 </button>
               </div>
             </div>

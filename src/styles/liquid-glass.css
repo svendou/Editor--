@@ -3626,3 +3626,38 @@ button:focus-visible {
   border: 2px solid var(--accent);
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.3);
 }
+
+
+/* === Phase 3 (v1.2.0): Cohesive Modal & Danger Action Styling === */
+.modal-card {
+  border-radius: 16px;
+}
+
+.lg-compact-modal {
+  width: min(400px, calc(100vw - 32px));
+}
+
+.lg-goto-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.lg-act-btn.danger {
+  color: #fb7185;
+  border-color: rgba(244, 63, 94, 0.34);
+  background: rgba(244, 63, 94, 0.12);
+}
+
+.lg-act-btn.danger:hover {
+  background: rgba(244, 63, 94, 0.22);
+  border-color: rgba(244, 63, 94, 0.55);
+}
+
+/* Remove ugly number input spinner arrows */
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
