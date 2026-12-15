@@ -23,6 +23,7 @@ function renderInline(raw: string): string {
   s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>')
   s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>')
   s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>')
+  s = s.replace(/==([^=]+)==/g, '<mark>$1</mark>')
   s = s.replace(/\u0000CODE(\d+)\u0000/g, (_m, i: string) => codes[Number(i)] ?? '')
   return s
 }
@@ -171,14 +172,31 @@ export function renderMarkdown(md: string): string {
       continue
     }
 
-    // Blockquote
+    // Blockquote & GitHub Callout Alerts (> [!NOTE] / [!TIP] / [!IMPORTANT] / [!WARNING] / [!CAUTION])
     if (/^\s*>\s?/.test(line)) {
-      const qLines: string[] = []
+      const rawQ: string[] = []
       while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
-        qLines.push(renderInline(lines[i].replace(/^\s*>\s?/, '')))
+        rawQ.push(lines[i].replace(/^\s*>\s?/, ''))
         i += 1
       }
-      out.push(`<blockquote>${qLines.join('<br />')}</blockquote>`)
+      const alertMatch = rawQ[0]?.trim().match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]$/i)
+      if (alertMatch) {
+        const kind = alertMatch[1].toLowerCase()
+        const labelMap: Record<string, string> = {
+          note: 'NOTE',
+          tip: 'TIP',
+          important: 'IMPORTANT',
+          warning: 'WARNING',
+          caution: 'CAUTION',
+        }
+        const body = rawQ.slice(1).map((l) => renderInline(l)).join('<br />')
+        out.push(
+          `<div class="md-alert md-alert-${kind}"><div class="md-alert-title">${labelMap[kind] ?? kind.toUpperCase()}</div><div class="md-alert-body">${body}</div></div>`
+        )
+      } else {
+        const qLines = rawQ.map((l) => renderInline(l))
+        out.push(`<blockquote>${qLines.join('<br />')}</blockquote>`)
+      }
       continue
     }
 
