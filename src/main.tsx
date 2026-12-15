@@ -30,6 +30,7 @@ import {
   urlEncodeText,
 } from './lib/devTools'
 import { formatPythonDict, jsonToPythonDict, minifyPythonDict, pythonDictToJson } from './lib/pythonDict'
+import { jsonToYaml, yamlToJson } from './lib/yamlJson'
 import { renderMarkdown } from './lib/renderMarkdown'
 import {
   closeWindow,
@@ -648,16 +649,6 @@ function App() {
     }
   }, [])
 
-  // Auto-Save (1.5s after typing stops on disk-backed tabs)
-  useEffect(() => {
-    if (!autoSave || !isTauri() || !current.dirty || !current.path) return
-    const snap = current
-    const timer = window.setTimeout(() => {
-      void saveTabById(snap)
-    }, 1500)
-    return () => window.clearTimeout(timer)
-  }, [autoSave, current, saveTabById])
-
   // Live Tail (tail -f): auto reload & scroll to bottom every 1.2s when enabled
   useEffect(() => {
     if (!tailing || !isTauri() || !current.path) return
@@ -772,6 +763,16 @@ function App() {
     },
     [notify, t, updateTabById]
   )
+
+  // Auto-Save (1.5s after typing stops on disk-backed tabs)
+  useEffect(() => {
+    if (!autoSave || !isTauri() || !current.dirty || !current.path) return
+    const snap = current
+    const timer = window.setTimeout(() => {
+      void saveTabById(snap)
+    }, 1500)
+    return () => window.clearTimeout(timer)
+  }, [autoSave, current, saveTabById])
 
   const handleSaveAs = useCallback(async () => {
     setOpenMenu(null)
@@ -959,6 +960,8 @@ function App() {
         | 'minifyPyDict'
         | 'pyToJson'
         | 'jsonToPy'
+        | 'jsonToYaml'
+        | 'yamlToJson'
         | 'sort'
         | 'dedupe'
         | 'removeEmpty'
@@ -1002,6 +1005,16 @@ function App() {
             next = jsonToPythonDict(current.content)
             updateCurrent({ content: next, dirty: true, language: 'Python' })
             notify(t.convertedToPyDict)
+            return
+          case 'jsonToYaml':
+            next = jsonToYaml(current.content)
+            updateCurrent({ content: next, dirty: true, language: 'YAML' })
+            notify(t.convertedToYaml)
+            return
+          case 'yamlToJson':
+            next = yamlToJson(current.content)
+            updateCurrent({ content: next, dirty: true, language: 'JSON' })
+            notify(t.convertedToJson)
             return
           case 'sort':
             next = [...lines].sort((a, b) => a.localeCompare(b)).join(eol)
@@ -1743,9 +1756,14 @@ function App() {
   )
   const displayLang = (lang: string) => (lang === 'Plain Text' ? t.plainText : lang)
 
+  const currentSymbols = useMemo(
+    () => (showTree || quickMode === 'symbols' ? extractSymbols(current.content, current.language) : []),
+    [current.content, current.language, quickMode, showTree]
+  )
+
   const quickItems: QuickItem[] = useMemo(() => {
     if (quickMode === 'symbols') {
-      return extractSymbols(current.content, current.language).map((sym, idx) => ({
+      return currentSymbols.map((sym, idx) => ({
         id: `sym-${sym.line}-${idx}`,
         title: sym.name,
         subtitle: `L${sym.line}`,
@@ -1793,7 +1811,7 @@ function App() {
       return items
     }
     return []
-  }, [current.content, current.language, locale, openOpenedFile, quickMode, tabs, treeEntries, workspaceDir])
+  }, [currentSymbols, locale, openOpenedFile, quickMode, tabs, treeEntries, workspaceDir])
 
   const docStats = useMemo(() => {
     if (!showStats) return null
@@ -1834,6 +1852,8 @@ function App() {
       { id: 'minpy', category: t.menuEdit, label: t.minifyPyDict, run: () => runTool('minifyPyDict') },
       { id: 'py2json', category: t.menuEdit, label: t.pyToJson, run: () => runTool('pyToJson') },
       { id: 'json2py', category: t.menuEdit, label: t.jsonToPy, run: () => runTool('jsonToPy') },
+      { id: 'json2yaml', category: t.menuEdit, label: t.jsonToYaml, run: () => runTool('jsonToYaml') },
+      { id: 'yaml2json', category: t.menuEdit, label: t.yamlToJson, run: () => runTool('yamlToJson') },
       { id: 'sort', category: t.menuEdit, label: t.sortLines, run: () => runTool('sort') },
       { id: 'dedupe', category: t.menuEdit, label: t.dedupeLines, run: () => runTool('dedupe') },
       { id: 'remempty', category: t.menuEdit, label: t.removeEmpty, run: () => runTool('removeEmpty') },
@@ -2093,6 +2113,8 @@ function App() {
                 <button onClick={() => runTool('minifyPyDict')}><span>{t.minifyPyDict}</span></button>
                 <button onClick={() => runTool('pyToJson')}><span>{t.pyToJson}</span></button>
                 <button onClick={() => runTool('jsonToPy')}><span>{t.jsonToPy}</span></button>
+                <button onClick={() => runTool('jsonToYaml')}><span>{t.jsonToYaml}</span></button>
+                <button onClick={() => runTool('yamlToJson')}><span>{t.yamlToJson}</span></button>
                 <div className="pop-sep" />
                 <button onClick={() => runDevTool('b64e')}><span>{t.b64Encode}</span></button>
                 <button onClick={() => runDevTool('b64d')}><span>{t.b64Decode}</span></button>
@@ -2287,7 +2309,10 @@ function App() {
             rootPath={workspaceDir}
             entries={treeEntries}
             activePath={current.path}
+            symbols={currentSymbols}
+            bookmarks={currentBookmarks}
             locale={locale}
+            onJumpLine={(ln) => setGotoLine({ line: ln, seq: Date.now() })}
             onOpenFile={(path) => {
               void openFileByPath(path)
                 .then((opened) => openOpenedFile(opened))
