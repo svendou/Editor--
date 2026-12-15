@@ -262,6 +262,7 @@ function App() {
   const [showSettings, setShowSettings] = useState(false)
   const [showShortcuts, setShowShortcuts] = useState(false)
   const [zenMode, setZenMode] = useState(false)
+  const [resultsHeight, setResultsHeight] = useState(200)
   const [fontFamily, setFontFamily] = useState<'mono' | 'sans' | 'serif'>(() => {
     const f = localStorage.getItem('editormm-font-family')
     return f === 'sans' || f === 'serif' ? f : 'mono'
@@ -972,6 +973,50 @@ function App() {
   const insertUuid = useCallback(() => {
     insertTextAtCursor(crypto.randomUUID())
   }, [insertTextAtCursor])
+
+
+  const cloneTabById = useCallback((id: string) => {
+    setTabCtxMenu(null)
+    const src = tabs.find((tb) => tb.id === id)
+    if (!src) return
+    const copyId = crypto.randomUUID()
+    const copy: Tab = {
+      ...src,
+      id: copyId,
+      name: `${src.name} (copy)`,
+      path: undefined,
+      dirty: true,
+      pinned: false,
+      mtime: undefined,
+      externalChanged: false,
+    }
+    setTabs((prev) => [...prev, copy])
+    setActive(copyId)
+  }, [tabs])
+
+  const copyAsMarkdownBlock = useCallback(async () => {
+    setCtxMenu(null)
+    setOpenMenu(null)
+    const hasSel = cursor.selTo > cursor.selFrom
+    const text = hasSel ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content
+    const langTag = current.language === 'Plain Text' ? '' : current.language.toLowerCase().replace(/[^a-z0-9]+/g, '')
+    await navigator.clipboard.writeText(`\`\`\`${langTag}\n${text}\n\`\`\``)
+    notify(t.copiedMdBlock)
+  }, [current.content, current.language, cursor.selFrom, cursor.selTo, notify, t.copiedMdBlock])
+
+  const insertMarkdownToc = useCallback(() => {
+    setOpenMenu(null)
+    const headings = extractSymbols(current.content, 'Markdown')
+    if (headings.length === 0) return
+    const toc = headings
+      .map((h) => {
+        const level = Number(h.kind.slice(1)) || 1
+        return `${'  '.repeat(Math.max(0, level - 1))}- ${h.name}`
+      })
+      .join('\n')
+    updateCurrent({ content: `## 目录\n\n${toc}\n\n---\n\n${current.content}`, dirty: true })
+    notify(t.insertedToc)
+  }, [current.content, notify, t.insertedToc, updateCurrent])
 
   const runDevTool = useCallback(
     (kind: 'b64e' | 'b64d' | 'urle' | 'urld' | 'ts' | 'csv' | 'sql') => {
@@ -2117,6 +2162,8 @@ function App() {
       { id: 'zen', category: t.menuView, label: t.zenMode, shortcut: 'F11', run: () => setZenMode((v) => !v) },
       { id: 'f5date', category: t.menuEdit, label: t.insertDateTime, shortcut: 'F5', run: insertDateTime },
       { id: 'uuid', category: t.menuEdit, label: t.insertUuid, run: insertUuid },
+      { id: 'copymd', category: t.menuEdit, label: t.copyAsMd, run: () => void copyAsMarkdownBlock() },
+      { id: 'mdtoc', category: t.menuEdit, label: t.insertToc, run: insertMarkdownToc },
       { id: 'print', category: t.menuFile, label: t.printDoc, run: () => window.print() },
       { id: 'tree', category: t.menuView, label: t.toggleSidebar, shortcut: mac ? '⌘B' : 'Ctrl+B', run: () => setShowTree((v) => !v) },
       { id: 'wrap', category: t.menuView, label: t.wordWrap, shortcut: mac ? '⌥Z' : 'Alt+Z', run: () => setWordWrap((v) => !v) },
@@ -2148,6 +2195,8 @@ function App() {
       handleSaveAll,
       handleSaveAs,
       insertDateTime,
+      copyAsMarkdownBlock,
+      insertMarkdownToc,
       insertUuid,
       locale,
       mac,
@@ -2386,6 +2435,10 @@ function App() {
                 <div className="pop-sep" />
                 <button onClick={insertDateTime}><span>{t.insertDateTime}</span><kbd>F5</kbd></button>
                 <button onClick={insertUuid}><span>{t.insertUuid}</span></button>
+                <button onClick={() => void copyAsMarkdownBlock()}><span>{t.copyAsMd}</span></button>
+                {isMarkdown && (
+                  <button onClick={insertMarkdownToc}><span>{t.insertToc}</span></button>
+                )}
                 <div className="pop-sep" />
                 <button onClick={() => { setOpenMenu(null); setShowLineTools(true) }}><span>{t.lineTools}</span><kbd>{mac ? '⇧⌘L' : 'Ctrl+Shift+L'}</kbd></button>
                 <button onClick={() => runTool('sort')}><span>{t.sortLines}</span></button>
@@ -2543,6 +2596,9 @@ function App() {
           <div className="ctx-menu glass-float" style={{ left: tabCtxMenu.x, top: tabCtxMenu.y }}>
             <button onClick={() => togglePinTab(targetTab.id)}>
               <span>{targetTab.pinned ? t.unpinTab : t.pinTab}</span>
+            </button>
+            <button onClick={() => cloneTabById(targetTab.id)}>
+              <span>{t.cloneTab}</span>
             </button>
             <div className="pop-sep" />
             <button onClick={() => { setTabCtxMenu(null); requestCloseTab(targetTab.id) }}>
@@ -2911,6 +2967,10 @@ function App() {
             <button onClick={() => { setCtxMenu(null); document.execCommand('copy') }}>
               <span>{t.ctxCopy}</span><kbd>{mac ? '⌘C' : 'Ctrl+C'}</kbd>
             </button>
+            <button onClick={() => void copyAsMarkdownBlock()}>
+              <span>{t.copyAsMd}</span>
+            </button>
+
             <button
               onClick={async () => {
                 setCtxMenu(null)
@@ -3093,7 +3153,24 @@ function App() {
       </div>
 
       {searchResults && (
-        <section className="results-dock">
+        <section className="results-dock" style={{ height: resultsHeight }}>
+          <div
+            className="results-resizer"
+            onMouseDown={(e) => {
+              e.preventDefault()
+              const startY = e.clientY
+              const startH = resultsHeight
+              const onMove = (ev: MouseEvent) => {
+                setResultsHeight(Math.max(110, Math.min(460, startH + (startY - ev.clientY))))
+              }
+              const onUp = () => {
+                window.removeEventListener('mousemove', onMove)
+                window.removeEventListener('mouseup', onUp)
+              }
+              window.addEventListener('mousemove', onMove)
+              window.addEventListener('mouseup', onUp)
+            }}
+          />
           <div className="results-dock-head">
             <span>{searchResults.title}</span>
             <button className="mini-btn" title={t.close} onClick={() => setSearchResults(null)}>

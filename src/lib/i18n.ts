@@ -212,6 +212,11 @@ export const I18N = {
     formattedXml: '已格式化 XML / HTML',
     minifiedXml: '已压缩 XML / HTML',
     formatUnsupported: '当前语言暂不支持自动格式化',
+    copyAsMd: '复制为 Markdown 代码块',
+    copiedMdBlock: '已复制为 Markdown 代码块',
+    cloneTab: '克隆标签页',
+    insertToc: '生成 Markdown 目录 (TOC)',
+    insertedToc: '已在文档顶部生成目录',
   },
   en: {
     untitled: 'Untitled',
@@ -418,5 +423,10 @@ export const I18N = {
     formattedXml: 'Formatted XML / HTML',
     minifiedXml: 'Minified XML / HTML',
     formatUnsupported: 'Auto-format not supported for this language',
+    copyAsMd: 'Copy as Markdown Code Block',
+    copiedMdBlock: 'Copied as Markdown code block',
+    cloneTab: 'Duplicate Tab',
+    insertToc: 'Generate Markdown TOC',
+    insertedToc: 'Inserted Table of Contents',
   },
 } as const

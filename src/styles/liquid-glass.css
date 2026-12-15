@@ -2575,3 +2575,16 @@ button {
     color: #000000 !important;
   }
 }
+
+/* Resizable top handle for bottom Search Results dock */
+.results-resizer {
+  height: 4px;
+  cursor: row-resize;
+  background: transparent;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+
+.results-resizer:hover {
+  background: rgba(56, 189, 248, 0.45);
+}
