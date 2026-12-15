@@ -61,3 +61,70 @@ export function linesToSqlIn(text: string): string {
     .map((l) => `'${l.replace(/'/g, "''")}'`)
   return `(${items.join(', ')})`
 }
+
+
+export function unicodeEscape(text: string): string {
+  let out = ''
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i)
+    if (code > 127) {
+      out += '\\u' + code.toString(16).padStart(4, '0')
+    } else {
+      out += text[i]
+    }
+  }
+  return out
+}
+
+export function unicodeUnescape(text: string): string {
+  return text
+    .replace(/\\u\{([0-9a-fA-F]+)\}/g, (_m, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+}
+
+export function jsonStringEscape(text: string): string {
+  return JSON.stringify(text).slice(1, -1)
+}
+
+export function jsonStringUnescape(text: string): string {
+  const trimmed = text.trim()
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    const parsed = JSON.parse(trimmed)
+    return typeof parsed === 'string' ? parsed : JSON.stringify(parsed, null, 2)
+  }
+  return JSON.parse('"' + text.replace(/(?<!\\)"/g, '\\"') + '"')
+}
+
+function decodeBase64UrlUtf8(seg: string): string {
+  const norm = seg.replace(/-/g, '+').replace(/_/g, '/')
+  const pad = norm.length % 4 === 0 ? '' : '='.repeat(4 - (norm.length % 4))
+  return base64DecodeUtf8(norm + pad)
+}
+
+export function decodeJwtToken(text: string): string {
+  const token = text.trim().replace(/^Bearer\s+/i, '')
+  const parts = token.split('.')
+  if (parts.length < 2) throw new Error('Invalid JWT')
+  const header = JSON.parse(decodeBase64UrlUtf8(parts[0]))
+  const payload = JSON.parse(decodeBase64UrlUtf8(parts[1])) as Record<string, unknown>
+  const meta: Record<string, string> = {}
+  for (const key of ['iat', 'exp', 'nbf']) {
+    const v = payload[key]
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      meta[key] = new Date(v * 1000).toISOString()
+    }
+  }
+  return JSON.stringify(
+    Object.keys(meta).length > 0 ? { header, payload, timestamps: meta } : { header, payload },
+    null,
+    2
+  )
+}
+
+export function toggleCamelSnake(text: string): string {
+  const hasUnderscore = /[a-z0-9]_[a-z]/i.test(text)
+  if (hasUnderscore) {
+    return text.replace(/_([a-zA-Z0-9])/g, (_m, ch: string) => ch.toUpperCase())
+  }
+  return text.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
+}

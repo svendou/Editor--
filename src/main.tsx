@@ -29,8 +29,14 @@ import {
   base64DecodeUtf8,
   base64EncodeUtf8,
   convertTimestampOrDate,
+  decodeJwtToken,
+  jsonStringEscape,
+  jsonStringUnescape,
   linesToCommaList,
   linesToSqlIn,
+  toggleCamelSnake,
+  unicodeEscape,
+  unicodeUnescape,
   urlDecodeText,
   urlEncodeText,
 } from './lib/devTools'
@@ -1056,7 +1062,7 @@ function App() {
   }, [current.content, notify, t.insertedToc, updateCurrent])
 
   const runDevTool = useCallback(
-    (kind: 'b64e' | 'b64d' | 'urle' | 'urld' | 'ts' | 'csv' | 'sql') => {
+    (kind: 'b64e' | 'b64d' | 'urle' | 'urld' | 'ts' | 'csv' | 'sql' | 'ue' | 'ud' | 'jesc' | 'junesc' | 'jwt' | 'case') => {
       setOpenMenu(null)
       const hasSel = cursor.selTo > cursor.selFrom
       const target = hasSel ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content
@@ -1068,6 +1074,12 @@ function App() {
         ts: t.tsConvert,
         csv: t.linesToCsv,
         sql: t.linesToSql,
+        ue: t.unicodeEsc,
+        ud: t.unicodeUnesc,
+        jesc: t.jsonStrEsc,
+        junesc: t.jsonStrUnesc,
+        jwt: t.decodeJwt,
+        case: t.camelSnake,
       }
       try {
         let out = target
@@ -1078,6 +1090,12 @@ function App() {
         else if (kind === 'ts') out = convertTimestampOrDate(target)
         else if (kind === 'csv') out = linesToCommaList(target)
         else if (kind === 'sql') out = linesToSqlIn(target)
+        else if (kind === 'ue') out = unicodeEscape(target)
+        else if (kind === 'ud') out = unicodeUnescape(target)
+        else if (kind === 'jesc') out = jsonStringEscape(target)
+        else if (kind === 'junesc') out = jsonStringUnescape(target)
+        else if (kind === 'jwt') out = decodeJwtToken(target)
+        else if (kind === 'case') out = toggleCamelSnake(target)
 
         const nextContent = hasSel
           ? current.content.slice(0, cursor.selFrom) + out + current.content.slice(cursor.selTo)
@@ -2224,6 +2242,12 @@ function App() {
       { id: 'ts', category: t.menuEdit, label: t.tsConvert, run: () => runDevTool('ts') },
       { id: 'csv', category: t.menuEdit, label: t.linesToCsv, run: () => runDevTool('csv') },
       { id: 'sql', category: t.menuEdit, label: t.linesToSql, run: () => runDevTool('sql') },
+      { id: 'ue', category: t.menuEdit, label: t.unicodeEsc, run: () => runDevTool('ue') },
+      { id: 'ud', category: t.menuEdit, label: t.unicodeUnesc, run: () => runDevTool('ud') },
+      { id: 'jesc', category: t.menuEdit, label: t.jsonStrEsc, run: () => runDevTool('jesc') },
+      { id: 'junesc', category: t.menuEdit, label: t.jsonStrUnesc, run: () => runDevTool('junesc') },
+      { id: 'jwt', category: t.menuEdit, label: t.decodeJwt, run: () => runDevTool('jwt') },
+      { id: 'case', category: t.menuEdit, label: t.camelSnake, run: () => runDevTool('case') },
       { id: 't2s', category: t.menuEdit, label: t.tabsToSpaces, run: convertTabsToSpaces },
       { id: 's2t', category: t.menuEdit, label: t.spacesToTabs, run: convertSpacesToTabs },
       { id: 'bm', category: t.menuEdit, label: t.toggleBookmark, shortcut: mac ? '⌘F2' : 'Ctrl+F2', run: () => toggleBookmarkAtLine(cursor.line) },
@@ -2508,6 +2532,12 @@ function App() {
                 <button onClick={() => runDevTool('ts')}><span>{t.tsConvert}</span></button>
                 <button onClick={() => runDevTool('csv')}><span>{t.linesToCsv}</span></button>
                 <button onClick={() => runDevTool('sql')}><span>{t.linesToSql}</span></button>
+                <button onClick={() => runDevTool('ue')}><span>{t.unicodeEsc}</span></button>
+                <button onClick={() => runDevTool('ud')}><span>{t.unicodeUnesc}</span></button>
+                <button onClick={() => runDevTool('jesc')}><span>{t.jsonStrEsc}</span></button>
+                <button onClick={() => runDevTool('junesc')}><span>{t.jsonStrUnesc}</span></button>
+                <button onClick={() => runDevTool('jwt')}><span>{t.decodeJwt}</span></button>
+                <button onClick={() => runDevTool('case')}><span>{t.camelSnake}</span></button>
                 <div className="pop-sep" />
                 <button onClick={insertDateTime}><span>{t.insertDateTime}</span><kbd>F5</kbd></button>
                 <button onClick={insertUuid}><span>{t.insertUuid}</span></button>
