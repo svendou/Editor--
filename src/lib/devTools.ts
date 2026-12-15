@@ -136,3 +136,147 @@ export function stripAnsiCodes(text: string): string {
     .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
     .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
 }
+
+
+function displayWidth(s: string): number {
+  let w = 0
+  for (const ch of s) {
+    const cp = ch.codePointAt(0) ?? 0
+    w += cp > 0x2e7f ? 2 : 1
+  }
+  return w
+}
+
+function padDisplayEnd(s: string, target: number): string {
+  const diff = target - displayWidth(s)
+  return diff > 0 ? s + ' '.repeat(diff) : s
+}
+
+function parseDelimitedLine(line: string, delim: string): string[] {
+  if (delim === '\t') return line.split('\t').map((c) => c.trim())
+  const out: string[] = []
+  let cur = ''
+  let inQuotes = false
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"'
+        i += 1
+      } else if (ch === '"') {
+        inQuotes = false
+      } else {
+        cur += ch
+      }
+    } else if (ch === '"') {
+      inQuotes = true
+    } else if (ch === delim) {
+      out.push(cur.trim())
+      cur = ''
+    } else {
+      cur += ch
+    }
+  }
+  out.push(cur.trim())
+  return out
+}
+
+export function csvToMarkdownTable(text: string): string {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0)
+  if (lines.length === 0) throw new Error('Empty input')
+  const delim = lines[0].includes('\t') ? '\t' : ','
+  const rows = lines.map((l) => parseDelimitedLine(l, delim))
+  const cols = Math.max(...rows.map((r) => r.length))
+  const norm = rows.map((r) => Array.from({ length: cols }, (_v, i) => (r[i] ?? '').replace(/\|/g, '\\|')))
+  const widths = Array.from({ length: cols }, (_v, c) =>
+    Math.max(3, ...norm.map((r) => displayWidth(r[c])))
+  )
+  const formatRow = (r: string[]) =>
+    '| ' + r.map((cell, c) => padDisplayEnd(cell, widths[c])).join(' | ') + ' |'
+  const sep = '| ' + widths.map((w) => '-'.repeat(w)).join(' | ') + ' |'
+  return [formatRow(norm[0]), sep, ...norm.slice(1).map(formatRow)].join('\n')
+}
+
+export function alignMarkdownTable(text: string): string {
+  const rawLines = text.split(/\r?\n/)
+  const out: string[] = []
+  let i = 0
+  while (i < rawLines.length) {
+    if (
+      rawLines[i].includes('|') &&
+      i + 1 < rawLines.length &&
+      /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(rawLines[i + 1])
+    ) {
+      const block: string[] = []
+      while (i < rawLines.length && rawLines[i].includes('|') && rawLines[i].trim() !== '') {
+        block.push(rawLines[i])
+        i += 1
+      }
+      const splitRow = (line: string) =>
+        line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim())
+      const parsed = block.map(splitRow)
+      const cols = Math.max(...parsed.map((r) => r.length))
+      const aligns = parsed[1].map((cell) => {
+        const left = cell.startsWith(':')
+        const right = cell.endsWith(':')
+        return left && right ? 'center' : right ? 'right' : left ? 'left' : 'none'
+      })
+      const widths = Array.from({ length: cols }, (_v, c) =>
+        Math.max(
+          3,
+          ...parsed
+            .filter((_r, idx) => idx !== 1)
+            .map((r) => displayWidth(r[c] ?? ''))
+        )
+      )
+      parsed.forEach((r, idx) => {
+        if (idx === 1) {
+          const sepCells = widths.map((w, c) => {
+            const a = aligns[c] ?? 'none'
+            if (a === 'center') return ':' + '-'.repeat(Math.max(1, w - 2)) + ':'
+            if (a === 'right') return '-'.repeat(Math.max(2, w - 1)) + ':'
+            if (a === 'left') return ':' + '-'.repeat(Math.max(2, w - 1))
+            return '-'.repeat(w)
+          })
+          out.push('| ' + sepCells.join(' | ') + ' |')
+        } else {
+          const cells = widths.map((w, c) => padDisplayEnd(r[c] ?? '', w))
+          out.push('| ' + cells.join(' | ') + ' |')
+        }
+      })
+    } else {
+      out.push(rawLines[i])
+      i += 1
+    }
+  }
+  return out.join('\n')
+}
+
+function sortObjectKeysDeep(val: unknown): unknown {
+  if (Array.isArray(val)) return val.map(sortObjectKeysDeep)
+  if (val && typeof val === 'object') {
+    const obj = val as Record<string, unknown>
+    const sorted: Record<string, unknown> = {}
+    for (const k of Object.keys(obj).sort((a, b) => a.localeCompare(b))) {
+      sorted[k] = sortObjectKeysDeep(obj[k])
+    }
+    return sorted
+  }
+  return val
+}
+
+export function sortJsonKeys(text: string): string {
+  const parsed = JSON.parse(text)
+  return JSON.stringify(sortObjectKeysDeep(parsed), null, 2)
+}
+
+export function countLineFrequencies(text: string): string {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0)
+  const counts = new Map<string, number>()
+  for (const line of lines) {
+    counts.set(line, (counts.get(line) ?? 0) + 1)
+  }
+  const entries = Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  const pad = String(entries[0]?.[1] ?? 1).length
+  return entries.map(([line, count]) => `${String(count).padStart(pad, ' ')} × ${line}`).join('\n')
+}

@@ -26,14 +26,18 @@ import { extractSymbols } from './lib/extractSymbols'
 import { detectIndentation, formatSql, formatXmlHtml, minifyXmlHtml } from './lib/formatCode'
 import { I18N, type Locale } from './lib/i18n'
 import {
+  alignMarkdownTable,
   base64DecodeUtf8,
   base64EncodeUtf8,
+  countLineFrequencies,
+  csvToMarkdownTable,
   convertTimestampOrDate,
   decodeJwtToken,
   jsonStringEscape,
   jsonStringUnescape,
   linesToCommaList,
   linesToSqlIn,
+  sortJsonKeys,
   stripAnsiCodes,
   toggleCamelSnake,
   unicodeEscape,
@@ -1100,7 +1104,7 @@ function App() {
   }, [current.content, notify, t.insertedToc, updateCurrent])
 
   const runDevTool = useCallback(
-    (kind: 'b64e' | 'b64d' | 'urle' | 'urld' | 'ts' | 'csv' | 'sql' | 'ue' | 'ud' | 'jesc' | 'junesc' | 'jwt' | 'case' | 'ansi') => {
+    (kind: 'b64e' | 'b64d' | 'urle' | 'urld' | 'ts' | 'csv' | 'sql' | 'ue' | 'ud' | 'jesc' | 'junesc' | 'jwt' | 'case' | 'ansi' | 'csvmd' | 'mdalign' | 'jsonsort' | 'freq') => {
       setOpenMenu(null)
       const hasSel = cursor.selTo > cursor.selFrom
       const target = hasSel ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content
@@ -1119,6 +1123,10 @@ function App() {
         jwt: t.decodeJwt,
         case: t.camelSnake,
         ansi: t.stripAnsi,
+        csvmd: t.csvToMd,
+        mdalign: t.alignMdTable,
+        jsonsort: t.sortJsonKeys,
+        freq: t.countFreq,
       }
       try {
         let out = target
@@ -1136,6 +1144,10 @@ function App() {
         else if (kind === 'jwt') out = decodeJwtToken(target)
         else if (kind === 'case') out = toggleCamelSnake(target)
         else if (kind === 'ansi') out = stripAnsiCodes(target)
+        else if (kind === 'csvmd') out = csvToMarkdownTable(target)
+        else if (kind === 'mdalign') out = alignMarkdownTable(target)
+        else if (kind === 'jsonsort') out = sortJsonKeys(target)
+        else if (kind === 'freq') out = countLineFrequencies(target)
 
         const nextContent = hasSel
           ? current.content.slice(0, cursor.selFrom) + out + current.content.slice(cursor.selTo)
@@ -2289,6 +2301,10 @@ function App() {
       { id: 'jwt', category: t.menuEdit, label: t.decodeJwt, run: () => runDevTool('jwt') },
       { id: 'case', category: t.menuEdit, label: t.camelSnake, run: () => runDevTool('case') },
       { id: 'ansi', category: t.menuEdit, label: t.stripAnsi, run: () => runDevTool('ansi') },
+      { id: 'csvmd', category: t.menuEdit, label: t.csvToMd, run: () => runDevTool('csvmd') },
+      { id: 'mdalign', category: t.menuEdit, label: t.alignMdTable, run: () => runDevTool('mdalign') },
+      { id: 'jsonsort', category: t.menuEdit, label: t.sortJsonKeys, run: () => runDevTool('jsonsort') },
+      { id: 'freq', category: t.menuEdit, label: t.countFreq, run: () => runDevTool('freq') },
       { id: 'newclip', category: t.menuFile, label: t.newTabFromClipboard, run: () => void createTabFromClipboard() },
       { id: 't2s', category: t.menuEdit, label: t.tabsToSpaces, run: convertTabsToSpaces },
       { id: 's2t', category: t.menuEdit, label: t.spacesToTabs, run: convertSpacesToTabs },
@@ -2590,6 +2606,10 @@ function App() {
                 <button onClick={() => runDevTool('jwt')}><span>{t.decodeJwt}</span></button>
                 <button onClick={() => runDevTool('case')}><span>{t.camelSnake}</span></button>
                 <button onClick={() => runDevTool('ansi')}><span>{t.stripAnsi}</span></button>
+                <button onClick={() => runDevTool('csvmd')}><span>{t.csvToMd}</span></button>
+                <button onClick={() => runDevTool('mdalign')}><span>{t.alignMdTable}</span></button>
+                <button onClick={() => runDevTool('jsonsort')}><span>{t.sortJsonKeys}</span></button>
+                <button onClick={() => runDevTool('freq')}><span>{t.countFreq}</span></button>
                 <div className="pop-sep" />
                 <button onClick={insertDateTime}><span>{t.insertDateTime}</span><kbd>F5</kbd></button>
                 <button onClick={insertUuid}><span>{t.insertUuid}</span></button>
