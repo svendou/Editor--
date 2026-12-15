@@ -2661,3 +2661,25 @@ button {
     display: none !important;
   }
 }
+
+
+/* Pillar 11: Pinned Tab, Zoom Pill & Results Dock Actions */
+.tab.pinned {
+  border-color: rgba(56, 189, 248, 0.25);
+}
+
+.tab.pinned .pin-ic {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.results-dock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.zoom-pill {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}

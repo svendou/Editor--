@@ -368,6 +368,7 @@ function App() {
   const encMenuRef = useRef<HTMLDivElement>(null)
   const indentMenuRef = useRef<HTMLDivElement>(null)
   const mdPreviewRef = useRef<HTMLElement>(null)
+  const tabsScrollRef = useRef<HTMLDivElement>(null)
   const toastTimer = useRef<number | null>(null)
 
   const mac = useMemo(() => isMacOS(), [])
@@ -382,6 +383,11 @@ function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(''), 3200)
   }, [])
+
+  useEffect(() => {
+    const el = tabsScrollRef.current?.querySelector('.tab.active') as HTMLElement | null
+    el?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+  }, [active])
 
   useEffect(() => {
     localStorage.setItem(LOCALE_KEY, locale)
@@ -2341,12 +2347,18 @@ function App() {
           }}
         />
         <div
+          ref={tabsScrollRef}
           className="tabs-scroll"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget && e.button === 0) void startWindowDragging()
           }}
           onDoubleClick={(e) => {
             if (e.target === e.currentTarget) createTab()
+          }}
+          onWheel={(e) => {
+            if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+              e.currentTarget.scrollLeft += e.deltaY
+            }
           }}
         >
           {tabs.map((tab) => (
@@ -2359,6 +2371,7 @@ function App() {
               className={
                 'tab ' +
                 (tab.id === current.id ? 'active' : '') +
+                (tab.pinned ? ' pinned' : '') +
                 (dragTabId === tab.id ? ' dragging' : '')
               }
               onDragStart={() => setDragTabId(tab.id)}
@@ -3305,9 +3318,25 @@ function App() {
           />
           <div className="results-dock-head">
             <span>{searchResults.title}</span>
-            <button className="mini-btn" title={t.close} onClick={() => setSearchResults(null)}>
-              <X size={13} />
-            </button>
+            <div className="results-dock-actions">
+              {searchResults.items.length > 0 && (
+                <button
+                  className="mini-action"
+                  onClick={async () => {
+                    const text = searchResults.items
+                      .map((it) => `${it.name}:${it.line}: ${it.lineText}`)
+                      .join('\n')
+                    await navigator.clipboard.writeText(text)
+                    notify(t.copiedResults(searchResults.items.length))
+                  }}
+                >
+                  {t.copyResults}
+                </button>
+              )}
+              <button className="mini-btn" title={t.close} onClick={() => setSearchResults(null)}>
+                <X size={13} />
+              </button>
+            </div>
           </div>
           <div className="results-dock-list">
             {searchResults.items.length === 0 ? (
@@ -3371,6 +3400,15 @@ function App() {
           {tailing && (
             <button className="status-tag tail-on" onClick={() => setTailing(false)}>
               Tail
+            </button>
+          )}
+          {fontSize !== 14 && (
+            <button
+              className="status-btn zoom-pill"
+              title={`${t.zoomReset} (${mac ? '⌘0' : 'Ctrl+0'})`}
+              onClick={() => setFontSize(14)}
+            >
+              {Math.round((fontSize / 14) * 100)}%
             </button>
           )}
           {updateInfo && (
