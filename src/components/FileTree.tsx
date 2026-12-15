@@ -107,6 +107,7 @@ export function FileTree({
   const zh = locale === 'zh'
   const [panelTab, setPanelTab] = useState<'files' | 'outline'>('files')
   const [filter, setFilter] = useState('')
+  const [outlineFilter, setOutlineFilter] = useState('')
   const rootName = rootPath ? rootPath.split(/[\\/]/).pop() || rootPath : zh ? '未打开文件夹' : 'No Folder'
   const filtered = useMemo(() => filterEntries(entries, filter.trim()), [entries, filter])
 
@@ -171,7 +172,7 @@ export function FileTree({
         ) : (
           <div className="tree-empty-state">
             <p>{zh ? '打开文件夹即可快速浏览并切换编辑文件' : 'Open a folder to browse files quickly'}</p>
-            <button className="mini-action primary" onClick={onPickFolder}>
+            <button type="button" className="lg-act-btn primary" onClick={onPickFolder}>
               {zh ? '打开文件夹…' : 'Open Folder…'}
             </button>
           </div>
@@ -191,13 +192,25 @@ export function FileTree({
               ))}
             </div>
           )}
+          {symbols.length > 6 && (
+            <div className="tree-filter-wrap">
+              <input
+                className="tree-filter"
+                placeholder={zh ? '过滤符号 / 标题…' : 'Filter symbols…'}
+                value={outlineFilter}
+                onChange={(e) => setOutlineFilter(e.target.value)}
+              />
+            </div>
+          )}
           <div className="outline-section-title">
             <Hash size={11} /> {zh ? `文档大纲 (${symbols.length})` : `Symbols (${symbols.length})`}
           </div>
           {symbols.length === 0 ? (
             <div className="tree-empty">{zh ? '当前文档暂无可提取符号' : 'No symbols found'}</div>
           ) : (
-            symbols.map((sym, idx) => {
+            symbols
+              .filter((sym) => !outlineFilter.trim() || sym.name.toLowerCase().includes(outlineFilter.trim().toLowerCase()))
+              .map((sym, idx) => {
               const indent = sym.kind === 'H2' ? 12 : sym.kind === 'H3' ? 22 : sym.kind === 'H4' ? 32 : 0
               return (
                 <button

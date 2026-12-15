@@ -3711,3 +3711,64 @@ input[type='number']::-webkit-outer-spin-button {
   background: rgba(16, 185, 129, 0.13);
   border: 1px solid rgba(16, 185, 129, 0.28);
 }
+
+
+/* === Phase 5D (v1.2.0): Menu Scroll Safety, Palette Active Pill & Tree Polish === */
+.menu-dropdown {
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+  border-radius: 12px;
+  padding: 5px;
+}
+
+.menu-dropdown::-webkit-scrollbar {
+  width: 6px;
+}
+
+.menu-dropdown::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 999px;
+}
+
+.menu-dropdown button {
+  border-radius: 7px;
+  transition: background 100ms ease, color 100ms ease;
+}
+
+.menu-dropdown button:hover {
+  background: var(--accent-soft);
+  color: var(--text-main);
+}
+
+.palette-item.active,
+.palette-item.selected {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.24);
+  color: var(--text-main);
+}
+
+.tree-filter-wrap {
+  padding: 4px 8px 6px;
+}
+
+.tree-filter {
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-hairline);
+  background: rgba(0, 0, 0, 0.2);
+  color: var(--text-main);
+  font-size: 11.5px;
+  outline: none;
+  transition: border-color 130ms ease, box-shadow 130ms ease;
+}
+
+.app:not(.dark) .tree-filter {
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.tree-filter:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
