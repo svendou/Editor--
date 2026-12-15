@@ -2242,3 +2242,38 @@ button {
   color: var(--text-muted);
   flex-shrink: 0;
 }
+
+/* Line Filter & Batch Transform Modal */
+.line-tools-modal {
+  width: 470px;
+  gap: 14px;
+}
+
+.lt-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lt-checks {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.lt-btn-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.lt-btn-row .npp-btn {
+  flex: 1;
+  min-width: 110px;
+}
+
+.lt-pair {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}

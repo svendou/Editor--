@@ -193,6 +193,7 @@ export const I18N = {
     statNoSpace: '非空白字符',
     statWords: '词数',
     statBytes: '体积 (UTF-8)',
+    lineTools: '行过滤与批量变换…',
   },
   en: {
     untitled: 'Untitled',
@@ -380,5 +381,6 @@ export const I18N = {
     statNoSpace: 'Non-whitespace',
     statWords: 'Words',
     statBytes: 'Size (UTF-8)',
+    lineTools: 'Line Filter & Batch Transform…',
   },
 } as const

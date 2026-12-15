@@ -14,6 +14,7 @@ import { CodeEditor, type CursorInfo } from './components/CodeEditor'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
 import { DiffView } from './components/DiffView'
 import { FileTree } from './components/FileTree'
+import { LineToolsModal } from './components/LineToolsModal'
 import { QuickOpenModal, type QuickItem } from './components/QuickOpenModal'
 import { SettingsModal, type ThemeId } from './components/SettingsModal'
 import { FindDialog, type FindTab, type SearchMode } from './components/FindDialog'
@@ -255,6 +256,7 @@ function App() {
   const [quickMode, setQuickMode] = useState<'files' | 'symbols' | null>(null)
   const [showSettings, setShowSettings] = useState(false)
   const [showStats, setShowStats] = useState(false)
+  const [showLineTools, setShowLineTools] = useState(false)
   const [wordWrap, setWordWrap] = useState(() => localStorage.getItem('editormm-wrap') === 'true')
   const [tabSize, setTabSize] = useState<number>(() => {
     const n = Number(localStorage.getItem('editormm-tab-size'))
@@ -951,6 +953,105 @@ function App() {
     [current.content, cursor.selFrom, cursor.selTo, notify, t, updateCurrent]
   )
 
+
+  const handleFilterLines = useCallback(
+    (mode: 'keep' | 'remove', pattern: string, mCase: boolean, regexMode: boolean) => {
+      if (!pattern) return
+      const eol = current.lineEnding === 'CRLF' ? '\r\n' : '\n'
+      const lines = current.content.split(/\r\n|\r|\n/)
+      try {
+        const re = regexMode
+          ? new RegExp(pattern, mCase ? '' : 'i')
+          : new RegExp(escapeRegExp(pattern), mCase ? '' : 'i')
+        const kept = lines.filter((l) => (mode === 'keep' ? re.test(l) : !re.test(l)))
+        updateCurrent({ content: kept.join(eol), dirty: true })
+        setShowLineTools(false)
+        notify(
+          locale === 'zh'
+            ? `已过滤：保留 ${kept.length} / ${lines.length} 行`
+            : `Filtered: kept ${kept.length} of ${lines.length} lines`
+        )
+      } catch {
+        notify(t.invalidRegex)
+      }
+    },
+    [current.content, current.lineEnding, locale, notify, t.invalidRegex, updateCurrent]
+  )
+
+  const handleExtractMatches = useCallback(
+    (pattern: string, mCase: boolean, regexMode: boolean) => {
+      if (!pattern) return
+      try {
+        const re = regexMode
+          ? new RegExp(pattern, mCase ? 'g' : 'gi')
+          : new RegExp(escapeRegExp(pattern), mCase ? 'g' : 'gi')
+        const found: string[] = []
+        let m: RegExpExecArray | null
+        while ((m = re.exec(current.content)) !== null) {
+          if (m[0].length === 0) { re.lastIndex += 1; continue }
+          found.push(m[0])
+          if (found.length >= 20000) break
+        }
+        const id = crypto.randomUUID()
+        const newTab: Tab = {
+          id,
+          name: `Extracted-${tabs.length + 1}.txt`,
+          content: found.join('\n'),
+          dirty: true,
+          language: 'Plain Text',
+          languageManual: false,
+          encoding: 'UTF-8',
+          lineEnding: 'LF',
+        }
+        setTabs((prev) => [...prev, newTab])
+        setActive(id)
+        setShowLineTools(false)
+        notify(locale === 'zh' ? `已提取 ${found.length} 条命中到新标签` : `Extracted ${found.length} match(es)`)
+      } catch {
+        notify(t.invalidRegex)
+      }
+    },
+    [current.content, locale, notify, t.invalidRegex, tabs.length]
+  )
+
+  const handleWrapLines = useCallback(
+    (prefix: string, suffix: string) => {
+      const eol = current.lineEnding === 'CRLF' ? '\r\n' : '\n'
+      const lines = current.content.split(/\r\n|\r|\n/)
+      const next = lines.map((l) => (l.length > 0 ? `${prefix}${l}${suffix}` : l)).join(eol)
+      updateCurrent({ content: next, dirty: true })
+      setShowLineTools(false)
+      notify(locale === 'zh' ? '已为所有非空行添加前后缀' : 'Applied prefix/suffix to all lines')
+    },
+    [current.content, current.lineEnding, locale, notify, updateCurrent]
+  )
+
+  const handleQuickLineOp = useCallback(
+    (op: 'sortNum' | 'reverse' | 'numberLines') => {
+      const eol = current.lineEnding === 'CRLF' ? '\r\n' : '\n'
+      const lines = current.content.split(/\r\n|\r|\n/)
+      let nextLines = lines
+      if (op === 'sortNum') {
+        nextLines = [...lines].sort((a, b) => {
+          const na = parseFloat(a.trim())
+          const nb = parseFloat(b.trim())
+          if (Number.isNaN(na) && Number.isNaN(nb)) return a.localeCompare(b)
+          if (Number.isNaN(na)) return 1
+          if (Number.isNaN(nb)) return -1
+          return na - nb
+        })
+      } else if (op === 'reverse') {
+        nextLines = [...lines].reverse()
+      } else {
+        nextLines = lines.map((l, idx) => `${idx + 1}. ${l}`)
+      }
+      updateCurrent({ content: nextLines.join(eol), dirty: true })
+      setShowLineTools(false)
+      notify(locale === 'zh' ? '已完成行变换' : 'Line transform applied')
+    },
+    [current.content, current.lineEnding, locale, notify, updateCurrent]
+  )
+
   const runTool = useCallback(
     (
       action:
@@ -1644,6 +1745,9 @@ function App() {
           e.preventDefault()
           setActive(tabs[idx].id)
         }
+      } else if (mod && e.shiftKey && k === 'l') {
+        e.preventDefault()
+        setShowLineTools((v) => !v)
       } else if (mod && e.shiftKey && k === 'v') {
         e.preventDefault()
         setMdMode((m) => (m === 'edit' ? 'split' : m === 'split' ? 'preview' : 'edit'))
@@ -1690,6 +1794,7 @@ function App() {
         if (quickMode) setQuickMode(null)
         if (showSettings) setShowSettings(false)
         if (showStats) setShowStats(false)
+        if (showLineTools) setShowLineTools(false)
         if (diffState) setDiffState(null)
       }
     }
@@ -1739,6 +1844,7 @@ function App() {
     quickMode,
     showPalette,
     showSettings,
+    showLineTools,
     showStats,
     showUpdateModal,
     tabCtxMenu,
@@ -1854,6 +1960,7 @@ function App() {
       { id: 'json2py', category: t.menuEdit, label: t.jsonToPy, run: () => runTool('jsonToPy') },
       { id: 'json2yaml', category: t.menuEdit, label: t.jsonToYaml, run: () => runTool('jsonToYaml') },
       { id: 'yaml2json', category: t.menuEdit, label: t.yamlToJson, run: () => runTool('yamlToJson') },
+      { id: 'linetools', category: t.menuEdit, label: t.lineTools, shortcut: mac ? '⇧⌘L' : 'Ctrl+Shift+L', run: () => setShowLineTools(true) },
       { id: 'sort', category: t.menuEdit, label: t.sortLines, run: () => runTool('sort') },
       { id: 'dedupe', category: t.menuEdit, label: t.dedupeLines, run: () => runTool('dedupe') },
       { id: 'remempty', category: t.menuEdit, label: t.removeEmpty, run: () => runTool('removeEmpty') },
@@ -2124,6 +2231,7 @@ function App() {
                 <button onClick={() => runDevTool('csv')}><span>{t.linesToCsv}</span></button>
                 <button onClick={() => runDevTool('sql')}><span>{t.linesToSql}</span></button>
                 <div className="pop-sep" />
+                <button onClick={() => { setOpenMenu(null); setShowLineTools(true) }}><span>{t.lineTools}</span><kbd>{mac ? '⇧⌘L' : 'Ctrl+Shift+L'}</kbd></button>
                 <button onClick={() => runTool('sort')}><span>{t.sortLines}</span></button>
                 <button onClick={() => runTool('dedupe')}><span>{t.dedupeLines}</span></button>
                 <button onClick={() => runTool('removeEmpty')}><span>{t.removeEmpty}</span></button>
@@ -2352,6 +2460,16 @@ function App() {
           setCtxMenu({ x: Math.max(8, x), y: Math.max(8, y) })
         }}
       >
+        <LineToolsModal
+          open={showLineTools}
+          locale={locale}
+          onClose={() => setShowLineTools(false)}
+          onFilterLines={handleFilterLines}
+          onExtractMatches={handleExtractMatches}
+          onWrapLines={handleWrapLines}
+          onQuickLineOp={handleQuickLineOp}
+        />
+
         <QuickOpenModal
           open={quickMode !== null}
           mode={quickMode ?? 'files'}
