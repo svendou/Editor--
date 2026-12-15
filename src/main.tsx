@@ -3378,43 +3378,6 @@ function App() {
           </div>
         )}
 
-        {!showHex && !diffState && !splitTab && !current.path && !current.dirty && current.content === '' && (
-          <div className="welcome-overlay">
-            <div className="welcome-card">
-              <img src={logoUrl} alt="Editor--" className="welcome-logo" draggable={false} />
-              <div className="welcome-title">Editor--</div>
-              <div className="welcome-sub">
-                {locale === 'zh' ? '直接开始输入，或选择快捷操作' : 'Start typing, or pick a quick action'}
-              </div>
-              <div className="welcome-btns">
-                <button onClick={() => void handleOpenFile()}>{t.openFile}</button>
-                <button onClick={() => void createTabFromClipboard()}>{t.newTabFromClipboard}</button>
-                <button onClick={() => void handleOpenWorkspaceFolder()}>{t.openFolder}</button>
-                <button onClick={() => setShowPalette(true)}>{t.commandPalette}</button>
-                <button onClick={() => setShowShortcuts(true)}>{t.shortcutsHelp}</button>
-              </div>
-              {recentFiles.length > 0 && (
-                <div className="welcome-recent">
-                  <div className="welcome-recent-title">{t.recentFiles}</div>
-                  {recentFiles.slice(0, 4).map((rp) => (
-                    <button
-                      key={rp}
-                      title={rp}
-                      onClick={() => {
-                        void openFileByPath(rp)
-                          .then((opened) => openOpenedFile(opened))
-                          .catch(() => {})
-                      }}
-                    >
-                      <span>{rp.split(/[\\/]/).pop() || rp}</span>
-                      <em>{rp}</em>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
 
         {showHex ? (
           <HexView
