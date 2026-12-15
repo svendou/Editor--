@@ -83,6 +83,7 @@ export function SettingsModal(props: SettingsModalProps) {
         <div className="settings-row">
           <span>{zh ? `字体大小 (${props.fontSize}px)` : `Font Size (${props.fontSize}px)`}</span>
           <input
+            className="lg-slider"
             type="range"
             min={10}
             max={26}
@@ -110,6 +111,7 @@ export function SettingsModal(props: SettingsModalProps) {
         <div className="settings-row">
           <span>{zh ? `行高 (${props.lineHeight.toFixed(2)})` : `Line Height (${props.lineHeight.toFixed(2)})`}</span>
           <input
+            className="lg-slider"
             type="range"
             min={1.35}
             max={2.05}
@@ -143,31 +145,54 @@ export function SettingsModal(props: SettingsModalProps) {
           </div>
         </div>
 
-        <div className="settings-toggles">
-          <label className="npp-check">
-            <input
-              type="checkbox"
-              checked={props.autoSave}
-              onChange={(e) => props.onAutoSaveChange(e.target.checked)}
-            />
-            <span>{zh ? '自动保存（停止输入 1.5 秒后自动落盘）' : 'Auto-Save (1.5s after typing stops)'}</span>
-          </label>
-          <label className="npp-check">
-            <input
-              type="checkbox"
-              checked={props.wordWrap}
-              onChange={(e) => props.onWordWrapChange(e.target.checked)}
-            />
-            <span>{zh ? '自动换行 (Alt+Z)' : 'Word Wrap (Alt+Z)'}</span>
-          </label>
-          <label className="npp-check">
-            <input
-              type="checkbox"
-              checked={props.showWhitespace}
-              onChange={(e) => props.onShowWhitespaceChange(e.target.checked)}
-            />
-            <span>{zh ? '显示空白字符（空格点与制表符箭头）' : 'Show Whitespace Markers'}</span>
-          </label>
+        <div className="lg-switch-group">
+          <div className="lg-switch-row" onClick={() => props.onAutoSaveChange(!props.autoSave)}>
+            <div className="lg-switch-text">
+              <span className="lg-switch-title">{zh ? '自动保存' : 'Auto-Save'}</span>
+              <span className="lg-switch-sub">{zh ? '停止输入 1.5 秒后自动落盘' : 'Save automatically 1.5s after typing stops'}</span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={props.autoSave}
+              className={'lg-switch ' + (props.autoSave ? 'on' : '')}
+              onClick={(e) => { e.stopPropagation(); props.onAutoSaveChange(!props.autoSave) }}
+            >
+              <span className="lg-switch-thumb" />
+            </button>
+          </div>
+
+          <div className="lg-switch-row" onClick={() => props.onWordWrapChange(!props.wordWrap)}>
+            <div className="lg-switch-text">
+              <span className="lg-switch-title">{zh ? '自动换行' : 'Word Wrap'}</span>
+              <span className="lg-switch-sub">{zh ? '长行按窗口宽度折行 (Alt+Z)' : 'Wrap long lines to viewport width (Alt+Z)'}</span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={props.wordWrap}
+              className={'lg-switch ' + (props.wordWrap ? 'on' : '')}
+              onClick={(e) => { e.stopPropagation(); props.onWordWrapChange(!props.wordWrap) }}
+            >
+              <span className="lg-switch-thumb" />
+            </button>
+          </div>
+
+          <div className="lg-switch-row" onClick={() => props.onShowWhitespaceChange(!props.showWhitespace)}>
+            <div className="lg-switch-text">
+              <span className="lg-switch-title">{zh ? '显示空白字符' : 'Show Whitespace'}</span>
+              <span className="lg-switch-sub">{zh ? '可视化空格点与制表符箭头' : 'Render subtle dots for spaces and arrows for tabs'}</span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={props.showWhitespace}
+              className={'lg-switch ' + (props.showWhitespace ? 'on' : '')}
+              onClick={(e) => { e.stopPropagation(); props.onShowWhitespaceChange(!props.showWhitespace) }}
+            >
+              <span className="lg-switch-thumb" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
