@@ -8,6 +8,7 @@ import {
   RangeSetBuilder,
   StateEffect,
   StateField,
+  Transaction,
   type Extension,
 } from '@codemirror/state'
 import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language'
@@ -510,6 +511,7 @@ export function CodeEditor({
           view.dispatch({
             changes: { from: 0, to: currentDoc.length, insert: normalizedValue },
             selection: { anchor: nextAnchor, head: nextHead },
+            annotations: Transaction.addToHistory.of(false),
           })
         } finally {
           syncingRef.current = false
