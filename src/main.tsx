@@ -17,6 +17,15 @@ import { FileTree } from './components/FileTree'
 import { FindDialog, type FindTab, type SearchMode } from './components/FindDialog'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
 import { I18N, type Locale } from './lib/i18n'
+import {
+  base64DecodeUtf8,
+  base64EncodeUtf8,
+  convertTimestampOrDate,
+  linesToCommaList,
+  linesToSqlIn,
+  urlDecodeText,
+  urlEncodeText,
+} from './lib/devTools'
 import { formatPythonDict, jsonToPythonDict, minifyPythonDict, pythonDictToJson } from './lib/pythonDict'
 import { renderMarkdown } from './lib/renderMarkdown'
 import {
@@ -47,7 +56,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.3.1'
+const APP_VERSION = '0.3.2'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -845,6 +854,43 @@ function App() {
     }
   }, [fetchLatestRelease, notify, t])
 
+
+  const runDevTool = useCallback(
+    (kind: 'b64e' | 'b64d' | 'urle' | 'urld' | 'ts' | 'csv' | 'sql') => {
+      setOpenMenu(null)
+      const hasSel = cursor.selTo > cursor.selFrom
+      const target = hasSel ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content
+      const labels = {
+        b64e: t.b64Encode,
+        b64d: t.b64Decode,
+        urle: t.urlEncode,
+        urld: t.urlDecode,
+        ts: t.tsConvert,
+        csv: t.linesToCsv,
+        sql: t.linesToSql,
+      }
+      try {
+        let out = target
+        if (kind === 'b64e') out = base64EncodeUtf8(target)
+        else if (kind === 'b64d') out = base64DecodeUtf8(target)
+        else if (kind === 'urle') out = urlEncodeText(target)
+        else if (kind === 'urld') out = urlDecodeText(target)
+        else if (kind === 'ts') out = convertTimestampOrDate(target)
+        else if (kind === 'csv') out = linesToCommaList(target)
+        else if (kind === 'sql') out = linesToSqlIn(target)
+
+        const nextContent = hasSel
+          ? current.content.slice(0, cursor.selFrom) + out + current.content.slice(cursor.selTo)
+          : out
+        updateCurrent({ content: nextContent, dirty: true })
+        notify(t.devToolDone(labels[kind]))
+      } catch {
+        notify(t.devToolFail(labels[kind]))
+      }
+    },
+    [current.content, cursor.selFrom, cursor.selTo, notify, t, updateCurrent]
+  )
+
   const runTool = useCallback(
     (
       action:
@@ -1610,6 +1656,13 @@ function App() {
       { id: 'dedupe', category: t.menuEdit, label: t.dedupeLines, run: () => runTool('dedupe') },
       { id: 'remempty', category: t.menuEdit, label: t.removeEmpty, run: () => runTool('removeEmpty') },
       { id: 'trim', category: t.menuEdit, label: t.trimSpaces, run: () => runTool('trim') },
+      { id: 'b64e', category: t.menuEdit, label: t.b64Encode, run: () => runDevTool('b64e') },
+      { id: 'b64d', category: t.menuEdit, label: t.b64Decode, run: () => runDevTool('b64d') },
+      { id: 'urle', category: t.menuEdit, label: t.urlEncode, run: () => runDevTool('urle') },
+      { id: 'urld', category: t.menuEdit, label: t.urlDecode, run: () => runDevTool('urld') },
+      { id: 'ts', category: t.menuEdit, label: t.tsConvert, run: () => runDevTool('ts') },
+      { id: 'csv', category: t.menuEdit, label: t.linesToCsv, run: () => runDevTool('csv') },
+      { id: 'sql', category: t.menuEdit, label: t.linesToSql, run: () => runDevTool('sql') },
       { id: 't2s', category: t.menuEdit, label: t.tabsToSpaces, run: convertTabsToSpaces },
       { id: 's2t', category: t.menuEdit, label: t.spacesToTabs, run: convertSpacesToTabs },
       { id: 'bm', category: t.menuEdit, label: t.toggleBookmark, shortcut: mac ? '⌘F2' : 'Ctrl+F2', run: () => toggleBookmarkAtLine(cursor.line) },
@@ -1642,6 +1695,7 @@ function App() {
       locale,
       mac,
       reopenClosedTab,
+      runDevTool,
       runTool,
       t,
       toggleBookmarkAtLine,
@@ -1847,6 +1901,14 @@ function App() {
                 <button onClick={() => runTool('minifyPyDict')}><span>{t.minifyPyDict}</span></button>
                 <button onClick={() => runTool('pyToJson')}><span>{t.pyToJson}</span></button>
                 <button onClick={() => runTool('jsonToPy')}><span>{t.jsonToPy}</span></button>
+                <div className="pop-sep" />
+                <button onClick={() => runDevTool('b64e')}><span>{t.b64Encode}</span></button>
+                <button onClick={() => runDevTool('b64d')}><span>{t.b64Decode}</span></button>
+                <button onClick={() => runDevTool('urle')}><span>{t.urlEncode}</span></button>
+                <button onClick={() => runDevTool('urld')}><span>{t.urlDecode}</span></button>
+                <button onClick={() => runDevTool('ts')}><span>{t.tsConvert}</span></button>
+                <button onClick={() => runDevTool('csv')}><span>{t.linesToCsv}</span></button>
+                <button onClick={() => runDevTool('sql')}><span>{t.linesToSql}</span></button>
                 <div className="pop-sep" />
                 <button onClick={() => runTool('sort')}><span>{t.sortLines}</span></button>
                 <button onClick={() => runTool('dedupe')}><span>{t.dedupeLines}</span></button>
