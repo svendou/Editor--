@@ -106,6 +106,12 @@ export function CommandPalette({ open, commands, locale, onClose }: CommandPalet
             ))
           )}
         </div>
+        <div className="lg-palette-foot">
+          <span><kbd>↑</kbd><kbd>↓</kbd> {zh ? '选择' : 'Navigate'}</span>
+          <span><kbd>↵</kbd> {zh ? '执行' : 'Run'}</span>
+          <span><kbd>Esc</kbd> {zh ? '关闭' : 'Close'}</span>
+          <span className="lg-palette-count">{filtered.length}</span>
+        </div>
       </div>
     </div>
   )

@@ -143,6 +143,12 @@ export function QuickOpenModal({ open, mode, items, locale, onClose }: QuickOpen
             ))
           )}
         </div>
+        <div className="lg-palette-foot">
+          <span><kbd>↑</kbd><kbd>↓</kbd> {zh ? '选择' : 'Navigate'}</span>
+          <span><kbd>↵</kbd> {zh ? '跳转' : 'Open'}</span>
+          <span><kbd>Esc</kbd> {zh ? '关闭' : 'Close'}</span>
+          <span className="lg-palette-count">{filtered.length}</span>
+        </div>
       </div>
     </div>
   )

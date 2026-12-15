@@ -3817,3 +3817,41 @@ input[type='number']::-webkit-outer-spin-button {
 
 .md-alert-caution { border-left-color: #fb7185; background: rgba(244, 63, 94, 0.09); }
 .md-alert-caution .md-alert-title { color: #fb7185; }
+
+
+.lg-palette-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  font-size: 11px;
+  color: var(--text-muted);
+  border-top: 1px solid var(--border-hairline);
+  background: rgba(0, 0, 0, 0.12);
+  user-select: none;
+}
+
+.app:not(.dark) .lg-palette-foot {
+  background: rgba(15, 23, 42, 0.03);
+}
+
+.lg-palette-foot span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lg-palette-foot kbd {
+  background: var(--glass-pill);
+  border: 1px solid var(--border-hairline);
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 10px;
+  font-family: var(--mono-font);
+}
+
+.lg-palette-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}

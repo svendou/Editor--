@@ -2,7 +2,7 @@
 
 > A lightweight, ultra-fast, cross-platform text & code editor with a **Liquid Glass** interface — built for **macOS, Windows, and Linux** as a modern Notepad++ & Sublime Text alternative.
 
-## Highlights in v1.1.0
+## Highlights in v1.2.0
 
 - **4 Crafted Liquid Glass Themes**: Switch seamlessly between **Obsidian Dark**, **Nord Frost**, **Paper Warm Light**, and **Crystal Pure Light** in Preferences (`Ctrl/Cmd + ,`) — plus custom **Font Family** (Mono / Sans / Serif), **Line Height**, **Tab Size**, and **Auto-Save**.
 - **Distraction-Free Workspace & Zen Mode (`F11`)**:
@@ -13,8 +13,8 @@
   - **Command Palette** (`Ctrl/Cmd + Shift + P` / `F1`) — fuzzy search every command.
   - **Quick Open File** (`Ctrl/Cmd + P`) — instant jump across open tabs, recent files, and workspace files.
   - **Go to Symbol / Heading** (`Ctrl/Cmd + R`) — jump to functions, classes, JSON/YAML keys, or Markdown headings.
-- **Notepad++-Grade Find, Replace & Line Studio**:
-  - Draggable 4-tab dialog: **Find / Replace / Find in Files / Mark** with live all-match highlighting, search/replace history, regex, extended escapes (`\n \r \t \0`), in-selection scope, and resizable bottom **Search Results** dock.
+- **macOS Liquid Glass Find, Replace & Line Studio**:
+  - Redesigned 4-tab floating HUD (**Find / Replace / Find in Files / Mark**) with macOS segmented controls, Liquid Glass toggle chips (zero native checkboxes/radios), embedded live match count (`3 / 18`) & real-time regex validation, resizable paginated **Search Results** dock, and automatic editor focus return on `Esc`.
   - **Line Filter & Batch Transform Studio (`Ctrl/Cmd + Shift + L`)**: Keep/Remove matching lines, Extract regex matches to a new tab, batch Prefix/Suffix, Numeric sort, Reverse lines, and Number lines.
 - **Dual-Pane Split Editor, Diff & Hex Viewer**:
   - **Split Editor** (`Ctrl/Cmd + \`) for side-by-side editing.
