@@ -170,6 +170,10 @@ export const I18N = {
     linesToSql: '多行转 SQL IN (...)',
     devToolDone: (label: string) => `已完成：${label}`,
     devToolFail: (label: string) => `${label}失败，请检查输入格式`,
+    splitEditor: '双栏分屏编辑',
+    closeSplit: '关闭分屏',
+    chars: (n: number) => `${n} 字`,
+    dblClickCopyPath: '双击复制路径',
   },
   en: {
     untitled: 'Untitled',
@@ -340,5 +344,9 @@ export const I18N = {
     linesToSql: 'Lines to SQL IN (...)',
     devToolDone: (label: string) => `Done: ${label}`,
     devToolFail: (label: string) => `${label} failed — check input`,
+    splitEditor: 'Split Editor View',
+    closeSplit: 'Close Split',
+    chars: (n: number) => `${n} chars`,
+    dblClickCopyPath: 'Double-click to copy path',
   },
 } as const

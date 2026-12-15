@@ -56,7 +56,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.3.2'
+const APP_VERSION = '0.3.3'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -300,6 +300,7 @@ function App() {
   const [markedRanges, setMarkedRanges] = useState<Record<string, MatchItem[]>>({})
   const [bookmarksMap, setBookmarksMap] = useState<Record<string, number[]>>({})
   const [diffState, setDiffState] = useState<{ leftTitle: string; rightTitle: string; leftText: string; rightText: string } | null>(null)
+  const [splitTabId, setSplitTabId] = useState<string | null>(null)
   const [tailing, setTailing] = useState(false)
   const [scrollToBottomSeq, setScrollToBottomSeq] = useState(0)
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null)
@@ -418,6 +419,7 @@ function App() {
     (id: string) => {
       setOpenMenu(null)
       setPendingCloseId(null)
+      if (splitTabId === id) setSplitTabId(null)
       setTabs((prev) => {
         const closing = prev.find((tab) => tab.id === id)
         if (closing && (closing.path || closing.content.length > 0)) {
@@ -437,7 +439,7 @@ function App() {
         return next
       })
     },
-    [active, t.untitled]
+    [active, splitTabId, t.untitled]
   )
 
   const requestCloseTab = useCallback(
@@ -1393,6 +1395,28 @@ function App() {
     })
   }, [current.content, current.id, current.name, notify, t.needTwoTabs, tabs])
 
+
+  const splitTab = useMemo(
+    () => (splitTabId ? tabs.find((tb) => tb.id === splitTabId) ?? null : null),
+    [splitTabId, tabs]
+  )
+
+  const toggleSplitEditor = useCallback(() => {
+    setOpenMenu(null)
+    if (splitTabId) {
+      setSplitTabId(null)
+      return
+    }
+    const other = tabs.find((tb) => tb.id !== current.id)
+    if (other) {
+      setSplitTabId(other.id)
+    } else {
+      const fresh = makeEmptyTab(tabs.length + 1, t.untitled)
+      setTabs((prev) => [...prev, fresh])
+      setSplitTabId(fresh.id)
+    }
+  }, [current.id, splitTabId, t.untitled, tabs])
+
   const handleExportHtml = useCallback(async () => {
     setOpenMenu(null)
     const bodyHtml = renderMarkdown(current.content)
@@ -1510,6 +1534,9 @@ function App() {
       } else if (mod && e.shiftKey && k === 't') {
         e.preventDefault()
         reopenClosedTab()
+      } else if (mod && (e.code === 'Backslash' || e.key === '\\')) {
+        e.preventDefault()
+        toggleSplitEditor()
       } else if (mod && k === 'b') {
         e.preventDefault()
         setShowTree((v) => !v)
@@ -1607,6 +1634,7 @@ function App() {
     jumpBookmark,
     jumpToMatch,
     toggleBookmarkAtLine,
+    toggleSplitEditor,
     mac,
     openMenu,
     pendingCloseId,
@@ -1672,6 +1700,7 @@ function App() {
       { id: 'wrap', category: t.menuView, label: t.wordWrap, shortcut: mac ? '⌥Z' : 'Alt+Z', run: () => setWordWrap((v) => !v) },
       { id: 'theme', category: t.menuView, label: t.appearance, run: () => setDark((v) => !v) },
       { id: 'lang', category: t.menuView, label: t.uiLang, run: () => setLocale((l) => (l === 'zh' ? 'en' : 'zh')) },
+      { id: 'split', category: t.menuView, label: t.splitEditor, shortcut: mac ? '⌘\\' : 'Ctrl+\\', run: toggleSplitEditor },
       { id: 'difftab', category: t.menuView, label: t.diffWithNextTab, run: handleDiffWithOtherTab },
       { id: 'diffdisk', category: t.menuView, label: t.diffWithDisk, run: () => void handleDiffWithDisk() },
       { id: 'tail', category: t.menuView, label: t.tailMode, run: () => setTailing((v) => !v) },
@@ -1699,6 +1728,7 @@ function App() {
       runTool,
       t,
       toggleBookmarkAtLine,
+      toggleSplitEditor,
     ]
   )
 
@@ -1965,6 +1995,9 @@ function App() {
                   <span>{t.zoomOut}</span><kbd>{mac ? '⌘-' : 'Ctrl+-'}</kbd>
                 </button>
                 <div className="pop-sep" />
+                <button onClick={toggleSplitEditor}>
+                  <span>{t.splitEditor}</span><em>{splitTab ? t.on : t.off}</em>
+                </button>
                 <button onClick={handleDiffWithOtherTab}><span>{t.diffWithNextTab}</span></button>
                 <button onClick={() => void handleDiffWithDisk()}><span>{t.diffWithDisk}</span></button>
                 <button onClick={() => { setTailing((v) => !v); setOpenMenu(null) }}>
@@ -2364,6 +2397,54 @@ function App() {
             <article className="md-doc" dangerouslySetInnerHTML={{ __html: previewHtml }} />
           </aside>
         )}
+        {splitTab && !showPreviewPane && (
+          <section className="split-pane">
+            <div className="split-pane-head">
+              <select
+                className="split-select"
+                value={splitTab.id}
+                onChange={(e) => setSplitTabId(e.target.value)}
+              >
+                {tabs.map((tb) => (
+                  <option key={tb.id} value={tb.id}>
+                    {tb.name}{tb.dirty ? ' •' : ''}
+                  </option>
+                ))}
+              </select>
+              <button className="mini-btn" title={t.closeSplit} onClick={() => setSplitTabId(null)}>
+                <X size={13} />
+              </button>
+            </div>
+            <CodeEditor
+              tabId={splitTab.id}
+              value={splitTab.content}
+              language={splitTab.language}
+              dark={dark}
+              wordWrap={wordWrap}
+              fontSize={fontSize}
+              tabSize={tabSize}
+              useTabs={useTabs}
+              gotoLine={null}
+              selectionRange={null}
+              searchHighlights={null}
+              markHighlights={markedRanges[splitTab.id] ?? null}
+              bookmarks={bookmarksMap[splitTab.id] ?? []}
+              scrollToBottomSeq={0}
+              onChange={(nextVal) => {
+                if (splitTab.languageManual) {
+                  updateTabById(splitTab.id, { content: nextVal, dirty: true })
+                } else {
+                  updateTabById(splitTab.id, {
+                    content: nextVal,
+                    dirty: true,
+                    language: detectLanguage(splitTab.name, nextVal),
+                  })
+                }
+              }}
+              onCursorChange={() => {}}
+            />
+          </section>
+        )}
           </>
         )}
       </main>
@@ -2417,7 +2498,15 @@ function App() {
 
       {/* Ultra-slim Status Bar */}
       <footer className="statusbar">
-        <span className="status-path" title={current.path || current.name}>
+        <span
+          className="status-path"
+          title={current.path ? `${current.path} (${t.dblClickCopyPath})` : current.name}
+          onDoubleClick={async () => {
+            if (!current.path) return
+            await navigator.clipboard.writeText(current.path)
+            notify(t.copiedPath)
+          }}
+        >
           {toast || current.path || t.ready}
         </span>
         <div className="status-meta">
@@ -2449,7 +2538,7 @@ function App() {
           >
             {t.lnCol(cursor.line, cursor.col, cursor.selected)}
           </button>
-          <span>{t.lines(lineCount)}</span>
+          <span>{t.lines(lineCount)} · {t.chars(current.content.length)}</span>
           <div className="lang-wrap" ref={langMenuRef}>
             <button
               className="status-btn lang-trigger"

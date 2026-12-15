@@ -1,5 +1,5 @@
 cask "editormm" do
-  version "0.3.2"
+  version "0.3.3"
   sha256 :no_check
 
   url "https://github.com/svendou/Editor--/releases/download/v#{version}/Editor--_#{version}_aarch64.dmg"
