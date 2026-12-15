@@ -40,12 +40,41 @@ interface CodeEditorProps {
   selectionRange: { from: number; to: number } | null
   searchHighlights: SearchHighlightPayload | null
   markHighlights: Array<{ from: number; to: number }> | null
+  bookmarks: number[]
+  scrollToBottomSeq: number
+  onScrollRatio?: (ratio: number) => void
   onChange: (value: string) => void
   onCursorChange: (info: CursorInfo) => void
 }
 
 const setSearchHighlights = StateEffect.define<SearchHighlightPayload>()
 const setMarkHighlights = StateEffect.define<Array<{ from: number; to: number }>>()
+const setBookmarkLines = StateEffect.define<number[]>()
+
+const bookmarkField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none
+  },
+  update(deco, tr) {
+    for (const e of tr.effects) {
+      if (e.is(setBookmarkLines)) {
+        const builder = new RangeSetBuilder<Decoration>()
+        const sorted = Array.from(new Set(e.value)).sort((a, b) => a - b)
+        const total = tr.state.doc.lines
+        for (const ln of sorted) {
+          if (ln >= 1 && ln <= total) {
+            const lineObj = tr.state.doc.line(ln)
+            builder.add(lineObj.from, lineObj.from, Decoration.line({ class: 'cm-bookmarked-line' }))
+          }
+        }
+        return builder.finish()
+      }
+    }
+    if (tr.docChanged) return deco.map(tr.changes)
+    return deco
+  },
+  provide: (f) => EditorView.decorations.from(f),
+})
 
 const markHighlightField = StateField.define<DecorationSet>({
   create() {
@@ -238,6 +267,10 @@ function createThemeExtension(dark: boolean, fontSize: number): Extension {
           borderBottom: '1px solid rgba(244, 63, 94, 0.85)',
           borderRadius: '2px',
         },
+        '.cm-bookmarked-line': {
+          backgroundColor: dark ? 'rgba(56, 189, 248, 0.11)' : 'rgba(37, 99, 235, 0.08)',
+          boxShadow: 'inset 3px 0 0 #38bdf8',
+        },
       },
       { dark }
     ),
@@ -256,6 +289,9 @@ export function CodeEditor({
   selectionRange,
   searchHighlights,
   markHighlights,
+  bookmarks,
+  scrollToBottomSeq,
+  onScrollRatio,
   onChange,
   onCursorChange,
 }: CodeEditorProps) {
@@ -266,6 +302,8 @@ export function CodeEditor({
   const wrapComp = useRef(new Compartment())
   const onChangeRef = useRef(onChange)
   const onCursorRef = useRef(onCursorChange)
+  const onScrollRatioRef = useRef(onScrollRatio)
+  onScrollRatioRef.current = onScrollRatio
   const activeTabRef = useRef(tabId)
 
   onChangeRef.current = onChange
@@ -303,6 +341,7 @@ export function CodeEditor({
         notepadPPKeymap,
         searchHighlightField,
         markHighlightField,
+        bookmarkField,
         langComp.current.of(getLanguageExtension(language)),
         themeComp.current.of(createThemeExtension(dark, fontSize)),
         wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),
@@ -313,7 +352,16 @@ export function CodeEditor({
     const view = new EditorView({ state, parent: host })
     viewRef.current = view
 
+    const scroller = view.scrollDOM
+    const handleScroll = () => {
+      if (!onScrollRatioRef.current) return
+      const max = scroller.scrollHeight - scroller.clientHeight
+      onScrollRatioRef.current(max > 0 ? scroller.scrollTop / max : 0)
+    }
+    scroller.addEventListener('scroll', handleScroll, { passive: true })
+
     return () => {
+      scroller.removeEventListener('scroll', handleScroll)
       view.destroy()
       viewRef.current = null
     }
@@ -382,6 +430,24 @@ export function CodeEditor({
       effects: setMarkHighlights.of(markHighlights ?? []),
     })
   }, [markHighlights, tabId])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: setBookmarkLines.of(bookmarks),
+    })
+  }, [bookmarks, tabId])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view || scrollToBottomSeq === 0) return
+    const endPos = view.state.doc.length
+    view.dispatch({
+      selection: { anchor: endPos },
+      effects: EditorView.scrollIntoView(endPos, { y: 'end' }),
+    })
+  }, [scrollToBottomSeq])
 
   useEffect(() => {
     const view = viewRef.current

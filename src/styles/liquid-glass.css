@@ -1496,3 +1496,154 @@ button {
   color: var(--text-muted);
   text-align: center;
 }
+
+/* Custom Liquid Glass Editor Context Menu */
+.ctx-menu {
+  position: fixed;
+  width: 204px;
+  padding: 5px;
+  border-radius: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  z-index: 90;
+}
+
+.ctx-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--text-main);
+  text-align: left;
+}
+
+.ctx-menu button:hover {
+  background: var(--bg-hover);
+}
+
+.ctx-menu button kbd {
+  font-family: var(--mono-font);
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+/* Diff Compare View */
+.diff-view {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-editor);
+}
+
+.diff-header {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  background: var(--bg-chrome);
+  border-bottom: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.diff-titles {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.diff-label {
+  font-weight: 500;
+  color: var(--text-main);
+}
+
+.diff-arrow {
+  color: var(--text-muted);
+}
+
+.diff-stat {
+  font-family: var(--mono-font);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+
+.diff-stat.add {
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+}
+
+.diff-stat.del {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fb7185;
+}
+
+.diff-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 0 32px;
+  font-family: var(--mono-font);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.diff-row {
+  display: flex;
+  align-items: flex-start;
+  padding: 0 14px;
+  white-space: pre;
+}
+
+.diff-row.add {
+  background: rgba(34, 197, 94, 0.13);
+}
+
+.diff-row.del {
+  background: rgba(244, 63, 94, 0.14);
+}
+
+.diff-num {
+  width: 42px;
+  text-align: right;
+  padding-right: 10px;
+  color: var(--text-muted);
+  user-select: none;
+  flex-shrink: 0;
+  font-size: 11.5px;
+}
+
+.diff-sign {
+  width: 18px;
+  flex-shrink: 0;
+  user-select: none;
+  font-weight: 600;
+}
+
+.diff-row.add .diff-sign { color: #4ade80; }
+.diff-row.del .diff-sign { color: #fb7185; }
+
+.diff-code {
+  flex: 1;
+}
+
+/* Status bar tags (Large File / Tail -f) */
+.status-tag {
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--text-muted);
+}
+
+.status-tag.tail-on {
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+}

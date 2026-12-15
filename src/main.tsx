@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { CodeEditor, type CursorInfo } from './components/CodeEditor'
+import { DiffView } from './components/DiffView'
 import { FindDialog, type FindTab, type SearchMode } from './components/FindDialog'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
 import { I18N, type Locale } from './lib/i18n'
@@ -41,7 +42,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.1.29'
+const APP_VERSION = '0.2.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -73,6 +74,7 @@ type Tab = {
   lineEnding: 'LF' | 'CRLF' | 'CR'
   mtime?: number
   externalChanged?: boolean
+  largeFile?: boolean
 }
 
 function makeEmptyTab(index: number, prefix: string): Tab {
@@ -275,6 +277,11 @@ function App() {
   })
   const [searchResults, setSearchResults] = useState<{ title: string; items: SearchResultEntry[] } | null>(null)
   const [markedRanges, setMarkedRanges] = useState<Record<string, MatchItem[]>>({})
+  const [bookmarksMap, setBookmarksMap] = useState<Record<string, number[]>>({})
+  const [diffState, setDiffState] = useState<{ leftTitle: string; rightTitle: string; leftText: string; rightText: string } | null>(null)
+  const [tailing, setTailing] = useState(false)
+  const [scrollToBottomSeq, setScrollToBottomSeq] = useState(0)
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null)
   const [matchIdx, setMatchIdx] = useState(0)
   const [selectionRange, setSelectionRange] = useState<{ from: number; to: number } | null>(null)
   const [cursor, setCursor] = useState<CursorInfo>({ line: 1, col: 1, selected: 0, selectedText: '', selFrom: 0, selTo: 0 })
@@ -285,6 +292,7 @@ function App() {
   const menubarRef = useRef<HTMLDivElement>(null)
   const langMenuRef = useRef<HTMLDivElement>(null)
   const encMenuRef = useRef<HTMLDivElement>(null)
+  const mdPreviewRef = useRef<HTMLElement>(null)
   const toastTimer = useRef<number | null>(null)
 
   const mac = useMemo(() => isMacOS(), [])
@@ -322,7 +330,7 @@ function App() {
   }, [current.dirty, current.name])
 
   useEffect(() => {
-    if (!openMenu && !showLangMenu && !showEncMenu) return
+    if (!openMenu && !showLangMenu && !showEncMenu && !ctxMenu) return
     const onDocClick = (e: MouseEvent) => {
       if (openMenu && menubarRef.current && !menubarRef.current.contains(e.target as Node)) {
         setOpenMenu(null)
@@ -333,10 +341,13 @@ function App() {
       if (showEncMenu && encMenuRef.current && !encMenuRef.current.contains(e.target as Node)) {
         setShowEncMenu(false)
       }
+      if (ctxMenu && !(e.target as HTMLElement).closest('.ctx-menu')) {
+        setCtxMenu(null)
+      }
     }
     document.addEventListener('mousedown', onDocClick)
     return () => document.removeEventListener('mousedown', onDocClick)
-  }, [openMenu, showEncMenu, showLangMenu])
+  }, [ctxMenu, openMenu, showEncMenu, showLangMenu])
 
   const updateTabById = useCallback((id: string, patch: Partial<Tab>) => {
     setTabs((prev) => prev.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)))
@@ -417,8 +428,9 @@ function App() {
           path: opened.path,
           content: opened.content,
           dirty: false,
-          language: detectLanguage(opened.name, opened.content),
-          languageManual: false,
+          language: opened.content.length > 5_000_000 ? 'Plain Text' : detectLanguage(opened.name, opened.content),
+          languageManual: opened.content.length > 5_000_000,
+          largeFile: opened.content.length > 5_000_000,
           encoding: opened.encoding || 'UTF-8',
           lineEnding,
           mtime: opened.mtime,
@@ -465,6 +477,29 @@ function App() {
       delete window.__UPDATE_PROGRESS__
     }
   }, [])
+
+  // Live Tail (tail -f): auto reload & scroll to bottom every 1.2s when enabled
+  useEffect(() => {
+    if (!tailing || !isTauri() || !current.path) return
+    const timer = window.setInterval(() => {
+      if (!current.path) return
+      void getFileMtime(current.path)
+        .then(async (diskMtime) => {
+          if (diskMtime > 0 && (!current.mtime || diskMtime > current.mtime)) {
+            const opened = await reopenFileWithEncoding(current.path!, current.encoding)
+            updateCurrent({
+              content: opened.content,
+              dirty: false,
+              mtime: opened.mtime,
+              externalChanged: false,
+            })
+            setScrollToBottomSeq((n) => n + 1)
+          }
+        })
+        .catch(() => {})
+    }, 1200)
+    return () => window.clearInterval(timer)
+  }, [current.encoding, current.mtime, current.path, tailing, updateCurrent])
 
   // Check for external modifications on active file (on window focus + 4s interval)
   useEffect(() => {
@@ -1072,6 +1107,124 @@ function App() {
     notify(t.eolChanged(nextEnding))
   }, [current.content, current.lineEnding, notify, t, updateCurrent])
 
+  const currentBookmarks = useMemo(() => bookmarksMap[current.id] ?? [], [bookmarksMap, current.id])
+
+  const toggleBookmarkAtLine = useCallback(
+    (lineNum: number) => {
+      setBookmarksMap((prev) => {
+        const list = prev[current.id] ?? []
+        const exists = list.includes(lineNum)
+        const next = exists ? list.filter((n) => n !== lineNum) : [...list, lineNum].sort((a, b) => a - b)
+        return { ...prev, [current.id]: next }
+      })
+    },
+    [current.id]
+  )
+
+  const jumpBookmark = useCallback(
+    (dir: 1 | -1) => {
+      if (currentBookmarks.length === 0) {
+        notify(t.noBookmarks)
+        return
+      }
+      const next =
+        dir === 1
+          ? currentBookmarks.find((n) => n > cursor.line) ?? currentBookmarks[0]
+          : [...currentBookmarks].reverse().find((n) => n < cursor.line) ??
+            currentBookmarks[currentBookmarks.length - 1]
+      setGotoLine({ line: next, seq: Date.now() })
+    },
+    [currentBookmarks, cursor.line, notify, t.noBookmarks]
+  )
+
+  const copyBookmarkedLines = useCallback(async () => {
+    setOpenMenu(null)
+    if (currentBookmarks.length === 0) {
+      notify(t.noBookmarks)
+      return
+    }
+    const allLines = current.content.split(/\r\n|\r|\n/)
+    const picked = currentBookmarks
+      .map((n) => allLines[n - 1])
+      .filter((s): s is string => typeof s === 'string')
+    await navigator.clipboard.writeText(picked.join('\n'))
+    notify(t.copiedBookmarks(picked.length))
+  }, [current.content, currentBookmarks, notify, t])
+
+  const deleteBookmarkedLines = useCallback(() => {
+    setOpenMenu(null)
+    if (currentBookmarks.length === 0) {
+      notify(t.noBookmarks)
+      return
+    }
+    const set = new Set(currentBookmarks)
+    const eol = current.lineEnding === 'CRLF' ? '\r\n' : '\n'
+    const kept = current.content.split(/\r\n|\r|\n/).filter((_l, idx) => !set.has(idx + 1))
+    updateCurrent({ content: kept.join(eol), dirty: true })
+    setBookmarksMap((prev) => ({ ...prev, [current.id]: [] }))
+    notify(t.deletedBookmarks(currentBookmarks.length))
+  }, [current.content, current.id, current.lineEnding, currentBookmarks, notify, t, updateCurrent])
+
+  const clearBookmarks = useCallback(() => {
+    setOpenMenu(null)
+    setBookmarksMap((prev) => ({ ...prev, [current.id]: [] }))
+    notify(t.clearedBookmarks)
+  }, [current.id, notify, t.clearedBookmarks])
+
+  const handleDiffWithDisk = useCallback(async () => {
+    setOpenMenu(null)
+    if (!current.path || !isTauri()) {
+      notify(t.noDiskFile)
+      return
+    }
+    try {
+      const disk = await reopenFileWithEncoding(current.path, current.encoding)
+      setDiffState({
+        leftTitle: `${current.name} (Disk)`,
+        rightTitle: `${current.name} (Current)`,
+        leftText: disk.content,
+        rightText: current.content,
+      })
+    } catch (err) {
+      notify(t.openFailed(err instanceof Error ? err.message : String(err)))
+    }
+  }, [current.content, current.encoding, current.name, current.path, notify, t])
+
+  const handleDiffWithOtherTab = useCallback(() => {
+    setOpenMenu(null)
+    if (tabs.length < 2) {
+      notify(t.needTwoTabs)
+      return
+    }
+    const idx = tabs.findIndex((tb) => tb.id === current.id)
+    const other = tabs[(idx + 1) % tabs.length]
+    setDiffState({
+      leftTitle: current.name,
+      rightTitle: other.name,
+      leftText: current.content,
+      rightText: other.content,
+    })
+  }, [current.content, current.id, current.name, notify, t.needTwoTabs, tabs])
+
+  const handleExportHtml = useCallback(async () => {
+    setOpenMenu(null)
+    const bodyHtml = renderMarkdown(current.content)
+    const doc = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8" /><title>${current.name}</title>
+<style>body{max-width:820px;margin:40px auto;padding:0 24px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.75;color:#1e293b}code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-family:monospace}pre{background:#0f172a;color:#e2e8f0;padding:14px;border-radius:8px;overflow:auto}pre code{background:none;padding:0}table{border-collapse:collapse;width:100%}th,td{border:1px solid #cbd5e1;padding:6px 10px;text-align:left}blockquote{border-left:3px solid #38bdf8;margin:0;padding:4px 14px;color:#475569}</style>
+</head><body>${bodyHtml}</body></html>`
+    const defaultName = current.name.replace(/\.(md|markdown)$/i, '') + '.html'
+    const saved = await saveFileAs(defaultName, doc, 'UTF-8')
+    if (saved) notify(t.exportedHtml(saved.name))
+  }, [current.content, current.name, notify, t])
+
+  const handleEditorScrollRatio = useCallback((ratio: number) => {
+    const el = mdPreviewRef.current
+    if (!el) return
+    const max = el.scrollHeight - el.clientHeight
+    if (max > 0) el.scrollTop = ratio * max
+  }, [])
+
   const handleEditorChange = useCallback(
     (nextContent: string) => {
       if (current.languageManual) {
@@ -1115,6 +1268,13 @@ function App() {
         e.preventDefault()
         e.stopPropagation()
         setFontSize(13.5)
+        return
+      }
+
+      if (e.key === 'F2') {
+        e.preventDefault()
+        if (mod) toggleBookmarkAtLine(cursor.line)
+        else jumpBookmark(e.shiftKey ? -1 : 1)
         return
       }
 
@@ -1210,6 +1370,8 @@ function App() {
         if (openMenu) setOpenMenu(null)
         if (showLangMenu) setShowLangMenu(false)
         if (showEncMenu) setShowEncMenu(false)
+        if (ctxMenu) setCtxMenu(null)
+        if (diffState) setDiffState(null)
       }
     }
 
@@ -1238,7 +1400,11 @@ function App() {
     handleOpenFile,
     handleSave,
     handleSaveAs,
+    ctxMenu,
+    diffState,
+    jumpBookmark,
     jumpToMatch,
+    toggleBookmarkAtLine,
     mac,
     openMenu,
     pendingCloseId,
@@ -1384,6 +1550,9 @@ function App() {
                 <div className="pop-sep" />
                 <button onClick={() => void handleSave()}><span>{t.save}</span><kbd>{mac ? '⌘S' : 'Ctrl+S'}</kbd></button>
                 <button onClick={() => void handleSaveAs()}><span>{t.saveAs}</span><kbd>{mac ? '⇧⌘S' : 'Ctrl+Shift+S'}</kbd></button>
+                {isMarkdown && (
+                  <button onClick={() => void handleExportHtml()}><span>{t.exportHtml}</span></button>
+                )}
                 <div className="pop-sep" />
                 <button onClick={() => requestCloseTab(current.id)}><span>{t.closeTab}</span><kbd>{mac ? '⌘W' : 'Ctrl+W'}</kbd></button>
               </div>
@@ -1435,6 +1604,16 @@ function App() {
                 <div className="pop-sep" />
                 <button onClick={() => runTool('upper')}><span>{t.upper}</span></button>
                 <button onClick={() => runTool('lower')}><span>{t.lower}</span></button>
+                <div className="pop-sep" />
+                <button onClick={() => { setOpenMenu(null); toggleBookmarkAtLine(cursor.line) }}>
+                  <span>{t.toggleBookmark}</span><kbd>{mac ? '⌘F2' : 'Ctrl+F2'}</kbd>
+                </button>
+                <button onClick={() => { setOpenMenu(null); jumpBookmark(1) }}>
+                  <span>{t.nextBookmark}</span><kbd>F2</kbd>
+                </button>
+                <button onClick={() => void copyBookmarkedLines()}><span>{t.copyBookmarks}</span></button>
+                <button onClick={deleteBookmarkedLines}><span>{t.deleteBookmarks}</span></button>
+                <button onClick={clearBookmarks}><span>{t.clearBookmarks}</span></button>
               </div>
             )}
           </div>
@@ -1465,6 +1644,13 @@ function App() {
                 <button onClick={() => { setFontSize((s) => Math.max(10, Number((s - 1).toFixed(1)))); setOpenMenu(null) }}>
                   <span>{t.zoomOut}</span><kbd>{mac ? '⌘-' : 'Ctrl+-'}</kbd>
                 </button>
+                <div className="pop-sep" />
+                <button onClick={handleDiffWithOtherTab}><span>{t.diffWithNextTab}</span></button>
+                <button onClick={() => void handleDiffWithDisk()}><span>{t.diffWithDisk}</span></button>
+                <button onClick={() => { setTailing((v) => !v); setOpenMenu(null) }}>
+                  <span>{t.tailMode}</span><em>{tailing ? t.on : t.off}</em>
+                </button>
+                <div className="pop-sep" />
                 <button onClick={() => { setFontSize(13.5); setOpenMenu(null) }}>
                   <span>{t.zoomReset}</span><kbd>{mac ? '⌘0' : 'Ctrl+0'}</kbd>
                 </button>
@@ -1534,7 +1720,16 @@ function App() {
       )}
 
       {/* Main Editor / Preview Stage */}
-      <main className="editor-stage">
+      <main
+        className="editor-stage"
+        onContextMenu={(e) => {
+          if (diffState) return
+          e.preventDefault()
+          const x = Math.min(e.clientX, window.innerWidth - 210)
+          const y = Math.min(e.clientY, window.innerHeight - 280)
+          setCtxMenu({ x: Math.max(8, x), y: Math.max(8, y) })
+        }}
+      >
         <FindDialog
           open={showFind}
           activeTab={findTab}
@@ -1697,6 +1892,70 @@ function App() {
           </div>
         )}
 
+        {ctxMenu && (
+          <div
+            className="ctx-menu glass-float"
+            style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          >
+            <button onClick={() => { setCtxMenu(null); document.execCommand('cut') }}>
+              <span>{t.ctxCut}</span><kbd>{mac ? '⌘X' : 'Ctrl+X'}</kbd>
+            </button>
+            <button onClick={() => { setCtxMenu(null); document.execCommand('copy') }}>
+              <span>{t.ctxCopy}</span><kbd>{mac ? '⌘C' : 'Ctrl+C'}</kbd>
+            </button>
+            <button
+              onClick={async () => {
+                setCtxMenu(null)
+                try {
+                  const text = await navigator.clipboard.readText()
+                  if (text) {
+                    const next =
+                      current.content.slice(0, cursor.selFrom) + text + current.content.slice(cursor.selTo)
+                    updateCurrent({ content: next, dirty: true })
+                  }
+                } catch {}
+              }}
+            >
+              <span>{t.ctxPaste}</span><kbd>{mac ? '⌘V' : 'Ctrl+V'}</kbd>
+            </button>
+            <button onClick={() => { setCtxMenu(null); document.execCommand('selectAll') }}>
+              <span>{t.ctxSelectAll}</span><kbd>{mac ? '⌘A' : 'Ctrl+A'}</kbd>
+            </button>
+            <div className="pop-sep" />
+            {cursor.selectedText && (
+              <button
+                onClick={() => {
+                  setCtxMenu(null)
+                  setFindText(cursor.selectedText)
+                  setFindTab('find')
+                  setShowFind(true)
+                }}
+              >
+                <span>{t.ctxFindSel}</span>
+              </button>
+            )}
+            <button onClick={() => { setCtxMenu(null); toggleBookmarkAtLine(cursor.line) }}>
+              <span>{t.toggleBookmark}</span><kbd>{mac ? '⌘F2' : 'Ctrl+F2'}</kbd>
+            </button>
+            <div className="pop-sep" />
+            <button onClick={() => { setCtxMenu(null); runTool('formatJson') }}><span>{t.formatJson}</span></button>
+            <button onClick={() => { setCtxMenu(null); runTool('formatPyDict') }}><span>{t.formatPyDict}</span></button>
+            <button onClick={() => { setCtxMenu(null); runTool('upper') }}><span>{t.upper}</span></button>
+            <button onClick={() => { setCtxMenu(null); runTool('lower') }}><span>{t.lower}</span></button>
+          </div>
+        )}
+
+        {diffState ? (
+          <DiffView
+            leftTitle={diffState.leftTitle}
+            rightTitle={diffState.rightTitle}
+            leftText={diffState.leftText}
+            rightText={diffState.rightText}
+            locale={locale}
+            onClose={() => setDiffState(null)}
+          />
+        ) : (
+          <>
         {showEditorPane && (
           <CodeEditor
             tabId={current.id}
@@ -1709,14 +1968,19 @@ function App() {
             selectionRange={selectionRange}
             searchHighlights={searchHighlights}
             markHighlights={markedRanges[current.id] ?? null}
+            bookmarks={currentBookmarks}
+            scrollToBottomSeq={scrollToBottomSeq}
+            onScrollRatio={mdMode === 'split' ? handleEditorScrollRatio : undefined}
             onChange={handleEditorChange}
             onCursorChange={setCursor}
           />
         )}
         {showPreviewPane && (
-          <aside className={'md-preview ' + (mdMode === 'preview' ? 'md-preview-full' : '')}>
+          <aside ref={mdPreviewRef} className={'md-preview ' + (mdMode === 'preview' ? 'md-preview-full' : '')}>
             <article className="md-doc" dangerouslySetInnerHTML={{ __html: previewHtml }} />
           </aside>
+        )}
+          </>
         )}
       </main>
 
@@ -1772,6 +2036,12 @@ function App() {
           {toast || current.path || t.ready}
         </span>
         <div className="status-meta">
+          {current.largeFile && <span className="status-tag">{t.turboMode}</span>}
+          {tailing && (
+            <button className="status-tag tail-on" onClick={() => setTailing(false)}>
+              Tail
+            </button>
+          )}
           {updateInfo && (
             <button
               className="update-pill"

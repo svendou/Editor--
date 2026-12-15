@@ -1,0 +1,84 @@
+export interface DiffLine {
+  kind: 'equal' | 'add' | 'del'
+  leftNum?: number
+  rightNum?: number
+  text: string
+}
+
+export interface DiffResult {
+  lines: DiffLine[]
+  added: number
+  removed: number
+}
+
+export function computeLineDiff(leftText: string, rightText: string): DiffResult {
+  const a = leftText.replace(/\r\n/g, '\n').split('\n')
+  const b = rightText.replace(/\r\n/g, '\n').split('\n')
+  const n = a.length
+  const m = b.length
+
+  // For very large files (> 2500 lines), use fast greedy sync diff to keep UI instant
+  if (n * m > 4_000_000) {
+    const out: DiffLine[] = []
+    let added = 0
+    let removed = 0
+    const max = Math.max(n, m)
+    for (let i = 0; i < max; i++) {
+      if (i < n && i < m && a[i] === b[i]) {
+        out.push({ kind: 'equal', leftNum: i + 1, rightNum: i + 1, text: a[i] })
+      } else {
+        if (i < n) {
+          out.push({ kind: 'del', leftNum: i + 1, text: a[i] })
+          removed += 1
+        }
+        if (i < m) {
+          out.push({ kind: 'add', rightNum: i + 1, text: b[i] })
+          added += 1
+        }
+      }
+    }
+    return { lines: out, added, removed }
+  }
+
+  // Standard LCS DP table
+  const dp: Int32Array[] = Array.from({ length: n + 1 }, () => new Int32Array(m + 1))
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      if (a[i] === b[j]) dp[i][j] = dp[i + 1][j + 1] + 1
+      else dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1]
+    }
+  }
+
+  const lines: DiffLine[] = []
+  let i = 0
+  let j = 0
+  let added = 0
+  let removed = 0
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      lines.push({ kind: 'equal', leftNum: i + 1, rightNum: j + 1, text: a[i] })
+      i += 1
+      j += 1
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      lines.push({ kind: 'del', leftNum: i + 1, text: a[i] })
+      removed += 1
+      i += 1
+    } else {
+      lines.push({ kind: 'add', rightNum: j + 1, text: b[j] })
+      added += 1
+      j += 1
+    }
+  }
+  while (i < n) {
+    lines.push({ kind: 'del', leftNum: i + 1, text: a[i] })
+    removed += 1
+    i += 1
+  }
+  while (j < m) {
+    lines.push({ kind: 'add', rightNum: j + 1, text: b[j] })
+    added += 1
+    j += 1
+  }
+
+  return { lines, added, removed }
+}
