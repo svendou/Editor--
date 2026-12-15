@@ -17,6 +17,7 @@ import { FileTree } from './components/FileTree'
 import { LineToolsModal } from './components/LineToolsModal'
 import { QuickOpenModal, type QuickItem } from './components/QuickOpenModal'
 import { SettingsModal, type ThemeId } from './components/SettingsModal'
+import { ShortcutsModal } from './components/ShortcutsModal'
 import { FindDialog, type FindTab, type SearchMode } from './components/FindDialog'
 import { HexView } from './components/HexView'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
@@ -256,6 +257,15 @@ function App() {
   })
   const [quickMode, setQuickMode] = useState<'files' | 'symbols' | null>(null)
   const [showSettings, setShowSettings] = useState(false)
+  const [showShortcuts, setShowShortcuts] = useState(false)
+  const [fontFamily, setFontFamily] = useState<'mono' | 'sans' | 'serif'>(() => {
+    const f = localStorage.getItem('editormm-font-family')
+    return f === 'sans' || f === 'serif' ? f : 'mono'
+  })
+  const [lineHeight, setLineHeight] = useState<number>(() => {
+    const lh = Number(localStorage.getItem('editormm-line-height'))
+    return lh >= 1.35 && lh <= 2.05 ? lh : 1.65
+  })
   const [showStats, setShowStats] = useState(false)
   const [showLineTools, setShowLineTools] = useState(false)
   const [showHex, setShowHex] = useState(false)
@@ -381,6 +391,11 @@ function App() {
   useEffect(() => {
     localStorage.setItem('editormm-tree-width', String(treeWidth))
   }, [treeWidth])
+
+  useEffect(() => {
+    localStorage.setItem('editormm-font-family', fontFamily)
+    localStorage.setItem('editormm-line-height', String(lineHeight))
+  }, [fontFamily, lineHeight])
 
   useEffect(() => {
     localStorage.setItem('editormm-wrap', String(wordWrap))
@@ -1796,6 +1811,7 @@ function App() {
         if (showPalette) setShowPalette(false)
         if (quickMode) setQuickMode(null)
         if (showSettings) setShowSettings(false)
+        if (showShortcuts) setShowShortcuts(false)
         if (showStats) setShowStats(false)
         if (showLineTools) setShowLineTools(false)
         if (diffState) setDiffState(null)
@@ -1848,6 +1864,7 @@ function App() {
     quickMode,
     showPalette,
     showSettings,
+    showShortcuts,
     showHex,
     showLineTools,
     showStats,
@@ -2016,6 +2033,7 @@ function App() {
       { id: 'diffdisk', category: t.menuView, label: t.diffWithDisk, run: () => void handleDiffWithDisk() },
       { id: 'hex', category: t.menuView, label: t.hexView, run: () => setShowHex((v) => !v) },
       { id: 'tail', category: t.menuView, label: t.tailMode, run: () => setTailing((v) => !v) },
+      { id: 'shortcuts', category: t.menuHelp, label: t.shortcutsHelp, run: () => setShowShortcuts(true) },
       { id: 'update', category: t.menuHelp, label: t.checkUpdates, run: () => void handleCheckUpdates() },
     ],
     [
@@ -2352,6 +2370,10 @@ function App() {
             </button>
             {openMenu === 'help' && (
               <div className="menu-dropdown glass-float">
+                <button onClick={() => { setOpenMenu(null); setShowShortcuts(true) }}>
+                  <span>{t.shortcutsHelp}</span>
+                </button>
+                <div className="pop-sep" />
                 <button onClick={() => void handleCheckUpdates()}>
                   <span>{t.checkUpdates}</span><em>v{APP_VERSION}</em>
                 </button>
@@ -2511,11 +2533,20 @@ function App() {
           onClose={() => setQuickMode(null)}
         />
 
+        <ShortcutsModal
+          open={showShortcuts}
+          locale={locale}
+          mac={mac}
+          onClose={() => setShowShortcuts(false)}
+        />
+
         <SettingsModal
           open={showSettings}
           locale={locale}
           theme={theme}
           fontSize={fontSize}
+          fontFamily={fontFamily}
+          lineHeight={lineHeight}
           tabSize={tabSize}
           useTabs={useTabs}
           wordWrap={wordWrap}
@@ -2524,6 +2555,8 @@ function App() {
           onThemeChange={setTheme}
           onLocaleChange={setLocale}
           onFontSizeChange={setFontSize}
+          onFontFamilyChange={setFontFamily}
+          onLineHeightChange={setLineHeight}
           onIndentChange={(sz, tabsMode) => { setTabSize(sz); setUseTabs(tabsMode) }}
           onWordWrapChange={setWordWrap}
           onShowWhitespaceChange={setShowWhitespace}
@@ -2805,6 +2838,43 @@ function App() {
           </div>
         )}
 
+        {!showHex && !diffState && !splitTab && !current.path && !current.dirty && current.content === '' && (
+          <div className="welcome-overlay">
+            <div className="welcome-card">
+              <img src={logoUrl} alt="Editor--" className="welcome-logo" draggable={false} />
+              <div className="welcome-title">Editor--</div>
+              <div className="welcome-sub">
+                {locale === 'zh' ? '直接开始输入，或选择快捷操作' : 'Start typing, or pick a quick action'}
+              </div>
+              <div className="welcome-btns">
+                <button onClick={() => void handleOpenFile()}>{t.openFile}</button>
+                <button onClick={() => void handleOpenWorkspaceFolder()}>{t.openFolder}</button>
+                <button onClick={() => setShowPalette(true)}>{t.commandPalette}</button>
+                <button onClick={() => setShowShortcuts(true)}>{t.shortcutsHelp}</button>
+              </div>
+              {recentFiles.length > 0 && (
+                <div className="welcome-recent">
+                  <div className="welcome-recent-title">{t.recentFiles}</div>
+                  {recentFiles.slice(0, 4).map((rp) => (
+                    <button
+                      key={rp}
+                      title={rp}
+                      onClick={() => {
+                        void openFileByPath(rp)
+                          .then((opened) => openOpenedFile(opened))
+                          .catch(() => {})
+                      }}
+                    >
+                      <span>{rp.split(/[\\/]/).pop() || rp}</span>
+                      <em>{rp}</em>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {showHex ? (
           <HexView
             title={current.name}
@@ -2832,6 +2902,8 @@ function App() {
             dark={dark}
             wordWrap={wordWrap}
             fontSize={fontSize}
+            fontFamily={fontFamily}
+            lineHeight={lineHeight}
             tabSize={tabSize}
             useTabs={useTabs}
             showWhitespace={showWhitespace}

@@ -8,6 +8,8 @@ interface SettingsModalProps {
   locale: Locale
   theme: ThemeId
   fontSize: number
+  fontFamily: 'mono' | 'sans' | 'serif'
+  lineHeight: number
   tabSize: number
   useTabs: boolean
   wordWrap: boolean
@@ -16,6 +18,8 @@ interface SettingsModalProps {
   onThemeChange: (t: ThemeId) => void
   onLocaleChange: (l: Locale) => void
   onFontSizeChange: (s: number) => void
+  onFontFamilyChange: (f: 'mono' | 'sans' | 'serif') => void
+  onLineHeightChange: (lh: number) => void
   onIndentChange: (tabSize: number, useTabs: boolean) => void
   onWordWrapChange: (v: boolean) => void
   onShowWhitespaceChange: (v: boolean) => void
@@ -85,6 +89,33 @@ export function SettingsModal(props: SettingsModalProps) {
             step={0.5}
             value={props.fontSize}
             onChange={(e) => props.onFontSizeChange(Number(e.target.value))}
+          />
+        </div>
+
+        <div className="settings-row">
+          <span>{zh ? '字体风格' : 'Font Family'}</span>
+          <div className="seg-pill">
+            <button className={props.fontFamily === 'mono' ? 'active' : ''} onClick={() => props.onFontFamilyChange('mono')}>
+              {zh ? '等宽代码' : 'Mono'}
+            </button>
+            <button className={props.fontFamily === 'sans' ? 'active' : ''} onClick={() => props.onFontFamilyChange('sans')}>
+              {zh ? '无衬线' : 'Sans'}
+            </button>
+            <button className={props.fontFamily === 'serif' ? 'active' : ''} onClick={() => props.onFontFamilyChange('serif')}>
+              {zh ? '阅读衬线' : 'Serif'}
+            </button>
+          </div>
+        </div>
+
+        <div className="settings-row">
+          <span>{zh ? `行高 (${props.lineHeight.toFixed(2)})` : `Line Height (${props.lineHeight.toFixed(2)})`}</span>
+          <input
+            type="range"
+            min={1.35}
+            max={2.05}
+            step={0.05}
+            value={props.lineHeight}
+            onChange={(e) => props.onLineHeightChange(Number(e.target.value))}
           />
         </div>
 

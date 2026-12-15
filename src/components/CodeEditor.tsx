@@ -36,6 +36,8 @@ interface CodeEditorProps {
   dark: boolean
   wordWrap: boolean
   fontSize: number
+  fontFamily?: 'mono' | 'sans' | 'serif'
+  lineHeight?: number
   tabSize: number
   useTabs: boolean
   showWhitespace?: boolean
@@ -209,7 +211,18 @@ const notepadPPKeymap = keymap.of([
   { key: 'Mod-j', run: joinLinesCmd },
 ])
 
-function createThemeExtension(dark: boolean, fontSize: number): Extension {
+const FONT_STACKS: Record<'mono' | 'sans' | 'serif', string> = {
+  mono: "'SF Mono', 'JetBrains Mono', 'Cascadia Code', Menlo, Consolas, ui-monospace, monospace",
+  sans: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif",
+  serif: "'New York', Georgia, 'Songti SC', 'Noto Serif SC', serif",
+}
+
+function createThemeExtension(
+  dark: boolean,
+  fontSize: number,
+  fontFamily: 'mono' | 'sans' | 'serif',
+  lineHeight: number
+): Extension {
   return [
     EditorView.theme(
       {
@@ -220,8 +233,8 @@ function createThemeExtension(dark: boolean, fontSize: number): Extension {
           fontSize: `${fontSize}px`,
         },
         '.cm-scroller': {
-          fontFamily: "'SF Mono', 'JetBrains Mono', Menlo, Consolas, ui-monospace, monospace",
-          lineHeight: '1.65',
+          fontFamily: FONT_STACKS[fontFamily],
+          lineHeight: String(lineHeight),
           overflow: 'auto',
         },
         '.cm-content': {
@@ -288,6 +301,8 @@ export function CodeEditor({
   dark,
   wordWrap,
   fontSize,
+  fontFamily = 'mono',
+  lineHeight = 1.65,
   tabSize,
   useTabs,
   showWhitespace = false,
@@ -351,7 +366,7 @@ export function CodeEditor({
         markHighlightField,
         bookmarkField,
         langComp.current.of(getLanguageExtension(language)),
-        themeComp.current.of(createThemeExtension(dark, fontSize)),
+        themeComp.current.of(createThemeExtension(dark, fontSize, fontFamily, lineHeight)),
         wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),
         wsComp.current.of(showWhitespace ? highlightWhitespace() : []),
         indentComp.current.of([
@@ -414,9 +429,9 @@ export function CodeEditor({
     const view = viewRef.current
     if (!view) return
     view.dispatch({
-      effects: themeComp.current.reconfigure(createThemeExtension(dark, fontSize)),
+      effects: themeComp.current.reconfigure(createThemeExtension(dark, fontSize, fontFamily, lineHeight)),
     })
-  }, [dark, fontSize])
+  }, [dark, fontSize, fontFamily, lineHeight])
 
   useEffect(() => {
     const view = viewRef.current

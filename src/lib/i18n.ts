@@ -196,6 +196,7 @@ export const I18N = {
     lineTools: '行过滤与批量变换…',
     hexView: 'Hex 十六进制视图',
     copiedHash: '已复制哈希值',
+    shortcutsHelp: '快捷键速查',
   },
   en: {
     untitled: 'Untitled',
@@ -386,5 +387,6 @@ export const I18N = {
     lineTools: 'Line Filter & Batch Transform…',
     hexView: 'Hex Viewer',
     copiedHash: 'Copied hash',
+    shortcutsHelp: 'Keyboard Shortcuts',
   },
 } as const
