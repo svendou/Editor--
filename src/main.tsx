@@ -277,9 +277,6 @@ function App() {
   const [zenMode, setZenMode] = useState(false)
   const [resultsHeight, setResultsHeight] = useState(200)
   const [resultsLimit, setResultsLimit] = useState(300)
-  useEffect(() => {
-    setResultsLimit(300)
-  }, [searchResults])
   const [fontFamily, setFontFamily] = useState<'mono' | 'sans' | 'serif'>(() => {
     const f = localStorage.getItem('editormm-font-family')
     return f === 'sans' || f === 'serif' ? f : 'mono'
@@ -354,6 +351,9 @@ function App() {
     try { return JSON.parse(localStorage.getItem('editormm-rep-hist') || '[]') } catch { return [] }
   })
   const [searchResults, setSearchResults] = useState<{ title: string; items: SearchResultEntry[] } | null>(null)
+  useEffect(() => {
+    setResultsLimit(300)
+  }, [searchResults])
   const [markedRanges, setMarkedRanges] = useState<Record<string, MatchItem[]>>({})
   const [bookmarksMap, setBookmarksMap] = useState<Record<string, number[]>>({})
   const [diffState, setDiffState] = useState<{ leftTitle: string; rightTitle: string; leftText: string; rightText: string } | null>(null)
