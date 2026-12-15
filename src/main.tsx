@@ -23,6 +23,7 @@ import { FindDialog, type FindTab, type SearchMode } from './components/FindDial
 import { HexView } from './components/HexView'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
 import { extractSymbols } from './lib/extractSymbols'
+import { formatSql, formatXmlHtml, minifyXmlHtml } from './lib/formatCode'
 import { I18N, type Locale } from './lib/i18n'
 import {
   base64DecodeUtf8,
@@ -1118,6 +1119,9 @@ function App() {
         | 'jsonToPy'
         | 'jsonToYaml'
         | 'yamlToJson'
+        | 'formatSql'
+        | 'formatXml'
+        | 'minifyXml'
         | 'sort'
         | 'dedupe'
         | 'removeEmpty'
@@ -1171,6 +1175,21 @@ function App() {
             next = yamlToJson(current.content)
             updateCurrent({ content: next, dirty: true, language: 'JSON' })
             notify(t.convertedToJson)
+            return
+          case 'formatSql':
+            next = formatSql(current.content)
+            updateCurrent({ content: next, dirty: true, language: 'SQL' })
+            notify(t.formattedSql)
+            return
+          case 'formatXml':
+            next = formatXmlHtml(current.content)
+            updateCurrent({ content: next, dirty: true })
+            notify(t.formattedXml)
+            return
+          case 'minifyXml':
+            next = minifyXmlHtml(current.content)
+            updateCurrent({ content: next, dirty: true })
+            notify(t.minifiedXml)
             return
           case 'sort':
             next = [...lines].sort((a, b) => a.localeCompare(b)).join(eol)
@@ -1232,6 +1251,15 @@ function App() {
     () => (inSelection && cursor.selTo > cursor.selFrom ? { from: cursor.selFrom, to: cursor.selTo } : null),
     [cursor.selFrom, cursor.selTo, inSelection]
   )
+
+
+  const smartFormatDocument = useCallback(() => {
+    if (current.language === 'JSON') runTool('formatJson')
+    else if (current.language === 'Python') runTool('formatPyDict')
+    else if (current.language === 'SQL') runTool('formatSql')
+    else if (current.language === 'XML' || current.language === 'HTML') runTool('formatXml')
+    else notify(t.formatUnsupported)
+  }, [current.language, notify, runTool, t.formatUnsupported])
 
   const matches = useMemo(
     () => findMatches(current.content, findText, matchCase, wholeWord, searchMode, dotAll, selRangeLimit),
@@ -1749,6 +1777,12 @@ function App() {
         return
       }
 
+      if (e.altKey && e.shiftKey && !mod && k === 'f') {
+        e.preventDefault()
+        smartFormatDocument()
+        return
+      }
+
       if (e.altKey && !mod && k === 'z') {
         e.preventDefault()
         setWordWrap((v) => !v)
@@ -1916,6 +1950,7 @@ function App() {
     showPalette,
     showSettings,
     showShortcuts,
+    smartFormatDocument,
     showHex,
     showLineTools,
     showStats,
@@ -2050,7 +2085,11 @@ function App() {
       { id: 'find', category: t.menuEdit, label: t.findReplace, shortcut: mac ? '⌘F' : 'Ctrl+F', run: () => { setFindTab('find'); setShowFind(true) } },
       { id: 'findfiles', category: t.menuEdit, label: locale === 'zh' ? '文件中查找' : 'Find in Files', shortcut: mac ? '⇧⌘F' : 'Ctrl+Shift+F', run: () => { setFindTab('files'); setShowFind(true) } },
       { id: 'goto', category: t.menuEdit, label: t.gotoLine, shortcut: mac ? '⌘G' : 'Ctrl+G', run: () => { setShowGoto(true); setGotoInput(String(cursor.line)) } },
+      { id: 'smartfmt', category: t.menuEdit, label: t.formatDoc, shortcut: mac ? '⌥⇧F' : 'Alt+Shift+F', run: smartFormatDocument },
       { id: 'fmtjson', category: t.menuEdit, label: t.formatJson, run: () => runTool('formatJson') },
+      { id: 'fmtsql', category: t.menuEdit, label: t.formatSql, run: () => runTool('formatSql') },
+      { id: 'fmtxml', category: t.menuEdit, label: t.formatXml, run: () => runTool('formatXml') },
+      { id: 'minxml', category: t.menuEdit, label: t.minifyXml, run: () => runTool('minifyXml') },
       { id: 'minjson', category: t.menuEdit, label: t.minifyJson, run: () => runTool('minifyJson') },
       { id: 'fmtpy', category: t.menuEdit, label: t.formatPyDict, run: () => runTool('formatPyDict') },
       { id: 'minpy', category: t.menuEdit, label: t.minifyPyDict, run: () => runTool('minifyPyDict') },
@@ -2115,6 +2154,7 @@ function App() {
       reopenClosedTab,
       runDevTool,
       runTool,
+      smartFormatDocument,
       t,
       toggleBookmarkAtLine,
       toggleSplitEditor,
@@ -2321,6 +2361,8 @@ function App() {
                   <span>{t.gotoSymbol}</span><kbd>{mac ? '⌘R' : 'Ctrl+R'}</kbd>
                 </button>
                 <div className="pop-sep" />
+                <button onClick={smartFormatDocument}><span>{t.formatDoc}</span><kbd>{mac ? '⌥⇧F' : 'Alt+Shift+F'}</kbd></button>
+                <div className="pop-sep" />
                 <button onClick={() => runTool('formatJson')}><span>{t.formatJson}</span></button>
                 <button onClick={() => runTool('minifyJson')}><span>{t.minifyJson}</span></button>
                 <div className="pop-sep" />
@@ -2330,6 +2372,9 @@ function App() {
                 <button onClick={() => runTool('jsonToPy')}><span>{t.jsonToPy}</span></button>
                 <button onClick={() => runTool('jsonToYaml')}><span>{t.jsonToYaml}</span></button>
                 <button onClick={() => runTool('yamlToJson')}><span>{t.yamlToJson}</span></button>
+                <button onClick={() => runTool('formatSql')}><span>{t.formatSql}</span></button>
+                <button onClick={() => runTool('formatXml')}><span>{t.formatXml}</span></button>
+                <button onClick={() => runTool('minifyXml')}><span>{t.minifyXml}</span></button>
                 <div className="pop-sep" />
                 <button onClick={() => runDevTool('b64e')}><span>{t.b64Encode}</span></button>
                 <button onClick={() => runDevTool('b64d')}><span>{t.b64Decode}</span></button>
