@@ -1,40 +1,54 @@
 # Editor--
 
-> A lightweight, fast, cross-platform text & code editor with a **Liquid Glass** interface — built for **macOS, Windows, and Linux** as a modern Notepad++ alternative.
+> A lightweight, ultra-fast, cross-platform text & code editor with a **Liquid Glass** interface — built for **macOS, Windows, and Linux** as a modern Notepad++ & Sublime Text alternative.
 
-## Features
+## Highlights in v1.1.0
 
-- **Minimalist Liquid Glass UI**: Borderless unified titlebar & tab strip, macOS native traffic lights, Dark/Light adaptive themes (persisted), Simplified Chinese & English UI toggle.
-- **On-Demand Workspace File Tree (`Ctrl/Cmd + B`)**: Hidden by default for distraction-free single-file editing; open any folder to browse, filter, and switch files instantly.
-- **Sublime-Style Command Palette (`Ctrl/Cmd + Shift + P` / `F1`)**: Fuzzy search and execute any command without leaving the keyboard.
-- **Auto Syntax Detection & Highlighting (17+ Languages)**: YAML, JSON, Markdown, Shell/Bash/Dockerfile/.env, TOML/INI, TypeScript, JavaScript, Python, Rust, Go, Java, C/C++, Swift, HTML, XML, CSS, SQL.
-- **Notepad++-Grade Find & Replace**:
-  - Draggable 4-tab dialog: **Find / Replace / Find in Files / Mark**
-  - Live all-match highlighting, search/replace history, whole word, case sensitivity, wrap around, backward search, in-selection scope, Normal / Extended (`\n \r \t \0`) / Regex (`. matches newline`)
-  - Bottom docked **Search Results** panel with click-to-open & jump
-- **Dual-Pane Split Editor (`Ctrl/Cmd + \`) & Diff Compare**:
-  - Edit two tabs side-by-side or compare any two tabs / diff against the disk file (`+` / `-` highlights)
-- **3-Mode Markdown Workspace**: **Edit / Split (scroll-synced) / View** with nested lists, GFM tables, fenced code blocks, and one-click **Export HTML**.
+- **4 Crafted Liquid Glass Themes**: Switch seamlessly between **Obsidian Dark**, **Nord Frost**, **Paper Warm Light**, and **Crystal Pure Light** in Preferences (`Ctrl/Cmd + ,`) — plus custom **Font Family** (Mono / Sans / Serif), **Line Height**, **Tab Size**, and **Auto-Save**.
+- **Distraction-Free Workspace & Zen Mode (`F11`)**:
+  - Borderless unified titlebar & tab strip with macOS native traffic lights, **Pinned Tabs**, **Clone/Duplicate Tab**, **Close Saved Tabs**, and **Reopen Closed Tab** (`Ctrl/Cmd + Shift + T`).
+  - Subtle **Liquid Glass Welcome Hub** on fresh empty tabs with quick actions & recent files.
+  - Resizable **2-Tab Sidebar (`Ctrl/Cmd + B`)**: **Files** (workspace tree with filter) + **Outline & Bookmarks** (live code symbols, Markdown headings, and bookmarked lines).
+- **Sublime-Grade Navigation**:
+  - **Command Palette** (`Ctrl/Cmd + Shift + P` / `F1`) — fuzzy search every command.
+  - **Quick Open File** (`Ctrl/Cmd + P`) — instant jump across open tabs, recent files, and workspace files.
+  - **Go to Symbol / Heading** (`Ctrl/Cmd + R`) — jump to functions, classes, JSON/YAML keys, or Markdown headings.
+- **Notepad++-Grade Find, Replace & Line Studio**:
+  - Draggable 4-tab dialog: **Find / Replace / Find in Files / Mark** with live all-match highlighting, search/replace history, regex, extended escapes (`\n \r \t \0`), in-selection scope, and resizable bottom **Search Results** dock.
+  - **Line Filter & Batch Transform Studio (`Ctrl/Cmd + Shift + L`)**: Keep/Remove matching lines, Extract regex matches to a new tab, batch Prefix/Suffix, Numeric sort, Reverse lines, and Number lines.
+- **Dual-Pane Split Editor, Diff & Hex Viewer**:
+  - **Split Editor** (`Ctrl/Cmd + \`) for side-by-side editing.
+  - **Diff Compare**: Compare any two tabs, diff against the disk file, or **Compare with Clipboard**.
+  - **Built-in Hex Viewer**: Streaming Rust-backed hex & ASCII inspector for binary/encoding inspection.
+  - **Document Statistics & Checksums**: Word/char/CJK/line stats + one-click **SHA-256 / SHA-1** hash copy.
+- **3-Mode Markdown Workspace**:
+  - **Edit / Split (scroll-synced) / View** with reading-time & word-count pill, fenced code blocks with **one-click Copy**, nested lists, GFM tables, **Generate Markdown TOC**, **Copy as Markdown Code Block**, **Export HTML**, and clean **Print / Export PDF**.
 - **Developer Swiss-Army Text Tools**:
-  - Format & Minify **JSON** and **Python Dict** (`True/False/None`, single quotes, tuples, sets, trailing commas) + **Python Dict ↔ JSON**
-  - **UTF-8 Base64** encode/decode, **URL** encode/decode, **Unix Timestamp ↔ Date**, **Lines → Comma List / SQL `IN (...)`**
-  - Line sort, deduplicate, remove empty lines, trim trailing spaces, Tab ↔ Spaces converter, UPPERCASE / lowercase, Show Whitespace
-- **Multi-Encoding & Everyday Reliability**:
-  - Auto-detect & lossless conversion for `UTF-8`, `UTF-8 BOM`, `GBK`, `GB18030`, `Big5`, `Shift_JIS`, `UTF-16LE/BE`, `Windows-1252`
-  - Single-instance multi-tab reuse, tab drag reorder, tab context menu (close others/right, copy path, reveal in folder), Reopen Closed Tab (`Ctrl/Cmd + Shift + T`), Recent Files, drag-and-drop open, external modification detection, unsaved close confirmation, Large File mode (> 5MB), Live Tail (`tail -f`), Save All (`Ctrl/Cmd + Alt + S`)
-- **In-App Auto-Updater**: Interactive update modal with live download progress bar and silent upgrade.
+  - Universal **Smart Format Document (`Alt+Shift+F` / `⌥⇧F`)**: auto-formats JSON, Python Dict, SQL, XML, and HTML.
+  - **JSON ↔ YAML**, **Python Dict ↔ JSON**, **SQL Formatter**, **XML/HTML Pretty & Minify**.
+  - **UTF-8 Base64**, **URL Encode/Decode**, **Unix Timestamp ↔ Date**, **Lines → Comma List / SQL `IN (...)`**, **Insert Date/Time (`F5`)**, **Insert UUID**, **Auto-Detect Indentation**, Tab ↔ Spaces, Show Whitespace.
+- **Multi-Encoding & Reliability**:
+  - Auto-detect & lossless conversion for `UTF-8`, `UTF-8 BOM`, `GBK`, `GB18030`, `Big5`, `Shift_JIS`, `UTF-16LE/BE`, `Windows-1252`.
+  - Single-instance multi-tab reuse, drag-and-drop open, external change detection, Large File mode (> 5MB), Live Tail (`tail -f`), Save All (`Ctrl/Cmd + Alt + S`), and in-app **Auto-Updater** with progress bar.
 
 ## Shortcuts (Notepad++ & Sublime Compatible)
 
 | Action | Windows / Linux | macOS |
 | :--- | :--- | :--- |
 | Command Palette | `Ctrl+Shift+P` or `F1` | `⇧⌘P` or `F1` |
-| Toggle File Tree | `Ctrl+B` | `⌘B` |
+| Quick Open File | `Ctrl+P` | `⌘P` |
+| Go to Symbol / Heading | `Ctrl+R` | `⌘R` |
+| Toggle Sidebar (Files / Outline) | `Ctrl+B` | `⌘B` |
+| Preferences | `Ctrl+,` | `⌘,` |
 | Split Editor View | `Ctrl+\` | `⌘\` |
+| Zen Focus Mode | `F11` | `F11` |
 | New / Open / Save / Save As / Save All | `Ctrl+N` / `O` / `S` / `Shift+S` / `Alt+S` | `⌘N` / `O` / `S` / `⇧⌘S` / `⌥⌘S` |
-| Reopen Closed Tab | `Ctrl+Shift+T` | `⇧⌘T` |
+| Close / Reopen Closed Tab | `Ctrl+W` / `Ctrl+Shift+T` | `⌘W` / `⇧⌘T` |
 | Find / Replace / Find in Files | `Ctrl+F` / `Ctrl+H` / `Ctrl+Shift+F` | `⌘F` / `⌘H` / `⇧⌘F` |
 | Next / Prev Match | `F3` / `Shift+F3` | `F3` / `⇧F3` |
+| Line Filter & Batch Transform Studio | `Ctrl+Shift+L` | `⇧⌘L` |
+| Smart Format Document | `Alt+Shift+F` | `⌥⇧F` |
+| Insert Date & Time | `F5` | `F5` |
 | Duplicate / Delete Line | `Ctrl+D` / `Ctrl+L` | `⌘D` / `⌘L` |
 | Move Line Up / Down | `Ctrl+Shift+↑/↓` or `Alt+↑/↓` | `⇧⌘↑/↓` or `⌥↑/↓` |
 | Toggle Comment | `Ctrl+Q` or `Ctrl+/` | `⌘Q` or `⌘/` |
