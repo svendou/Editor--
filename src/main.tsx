@@ -3,10 +3,7 @@ import { createRoot } from 'react-dom/client'
 import {
   ArrowUpCircle,
   Check,
-  ChevronDown,
-  ChevronRight,
   ChevronUp,
-  ListFilter,
   Minus,
   Plus,
   Search,
@@ -14,6 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { CodeEditor, type CursorInfo } from './components/CodeEditor'
+import { FindDialog, type FindTab, type SearchMode } from './components/FindDialog'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
 import { I18N, type Locale } from './lib/i18n'
 import { formatPythonDict, jsonToPythonDict, minifyPythonDict, pythonDictToJson } from './lib/pythonDict'
@@ -30,6 +28,9 @@ import {
   openExternalUrl,
   openFileByPath,
   pickAndOpenFile,
+  pickFolder,
+  replaceInDirectory,
+  searchInDirectory,
   reopenFileWithEncoding,
   saveFile,
   saveFileAs,
@@ -40,7 +41,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.1.28'
+const APP_VERSION = '0.1.29'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -104,15 +105,17 @@ function buildSearchRegex(
   query: string,
   matchCase: boolean,
   wholeWord: boolean,
-  useRegex: boolean,
-  useExtended: boolean
+  mode: SearchMode,
+  dotAll: boolean
 ): RegExp | null {
   if (!query) return null
   try {
-    const flags = matchCase ? 'g' : 'gi'
-    let pattern = useRegex
-      ? query
-      : escapeRegExp(useExtended ? unescapeExtended(query) : query)
+    let flags = matchCase ? 'g' : 'gi'
+    if (mode === 'regex' && dotAll) flags += 's'
+    let pattern =
+      mode === 'regex'
+        ? query
+        : escapeRegExp(mode === 'extended' ? unescapeExtended(query) : query)
     if (wholeWord) {
       pattern = `\\b(?:${pattern})\\b`
     }
@@ -127,6 +130,17 @@ interface MatchItem {
   to: number
   line: number
   lineText: string
+  text: string
+}
+
+interface SearchResultEntry {
+  tabId?: string
+  path?: string
+  name: string
+  line: number
+  from: number
+  to: number
+  lineText: string
 }
 
 function findMatches(
@@ -134,10 +148,11 @@ function findMatches(
   query: string,
   matchCase: boolean,
   wholeWord: boolean,
-  useRegex: boolean,
-  useExtended: boolean
+  mode: SearchMode,
+  dotAll: boolean,
+  rangeLimit?: { from: number; to: number } | null
 ): MatchItem[] {
-  const regex = buildSearchRegex(query, matchCase, wholeWord, useRegex, useExtended)
+  const regex = buildSearchRegex(query, matchCase, wholeWord, mode, dotAll)
   if (!regex) return []
   const results: MatchItem[] = []
   let lineStarts: number[] | null = null
@@ -158,7 +173,7 @@ function findMatches(
     const lineIdx = Math.max(0, hi)
     const start = lineStarts[lineIdx]
     const nextStart = lineIdx + 1 < lineStarts.length ? lineStarts[lineIdx + 1] - 1 : content.length
-    const lineText = content.slice(start, nextStart).replace(/\r$/, '').trim().slice(0, 120)
+    const lineText = content.slice(start, nextStart).replace(/\r$/, '').trim().slice(0, 140)
     return { line: lineIdx + 1, lineText }
   }
 
@@ -168,12 +183,18 @@ function findMatches(
       regex.lastIndex += 1
       continue
     }
-    const info = getLineInfo(match.index)
+    const mFrom = match.index
+    const mTo = match.index + match[0].length
+    if (rangeLimit && (mFrom < rangeLimit.from || mTo > rangeLimit.to)) {
+      continue
+    }
+    const info = getLineInfo(mFrom)
     results.push({
-      from: match.index,
-      to: match.index + match[0].length,
+      from: mFrom,
+      to: mTo,
       line: info.line,
       lineText: info.lineText,
+      text: match[0],
     })
     if (results.length >= 5000) break
   }
@@ -233,16 +254,30 @@ function App() {
   const [updating, setUpdating] = useState(false)
   const [findText, setFindText] = useState('')
   const [replaceText, setReplaceText] = useState('')
+  const [findTab, setFindTab] = useState<FindTab>('find')
   const [matchCase, setMatchCase] = useState(false)
   const [wholeWord, setWholeWord] = useState(false)
-  const [useRegex, setUseRegex] = useState(false)
-  const [useExtended, setUseExtended] = useState(false)
-  const [showReplaceRow, setShowReplaceRow] = useState(false)
-  const [showFindResults, setShowFindResults] = useState(false)
-  const [findScope, setFindScope] = useState<'current' | 'all'>('current')
+  const [wrapAround, setWrapAround] = useState(true)
+  const [backward, setBackward] = useState(false)
+  const [inSelection, setInSelection] = useState(false)
+  const [searchMode, setSearchMode] = useState<SearchMode>('normal')
+  const [dotAll, setDotAll] = useState(false)
+  const [dirPath, setDirPath] = useState('')
+  const [dirFilters, setDirFilters] = useState('*.*')
+  const [includeSubdirs, setIncludeSubdirs] = useState(true)
+  const [searchingDir, setSearchingDir] = useState(false)
+  const [findStatus, setFindStatus] = useState('')
+  const [findHistory, setFindHistory] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('editormm-find-hist') || '[]') } catch { return [] }
+  })
+  const [replaceHistory, setReplaceHistory] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('editormm-rep-hist') || '[]') } catch { return [] }
+  })
+  const [searchResults, setSearchResults] = useState<{ title: string; items: SearchResultEntry[] } | null>(null)
+  const [markedRanges, setMarkedRanges] = useState<Record<string, MatchItem[]>>({})
   const [matchIdx, setMatchIdx] = useState(0)
   const [selectionRange, setSelectionRange] = useState<{ from: number; to: number } | null>(null)
-  const [cursor, setCursor] = useState<CursorInfo>({ line: 1, col: 1, selected: 0, selectedText: '' })
+  const [cursor, setCursor] = useState<CursorInfo>({ line: 1, col: 1, selected: 0, selectedText: '', selFrom: 0, selTo: 0 })
   const [toast, setToast] = useState('')
   const findInputRef = useRef<HTMLInputElement>(null)
   const replaceInputRef = useRef<HTMLInputElement>(null)
@@ -743,27 +778,32 @@ function App() {
     [current.content, current.lineEnding, notify, t, updateCurrent]
   )
 
-  const matches = useMemo(
-    () => findMatches(current.content, findText, matchCase, wholeWord, useRegex, useExtended),
-    [current.content, findText, matchCase, wholeWord, useRegex, useExtended]
+  const pushHistory = useCallback((kind: 'find' | 'replace', val: string) => {
+    if (!val) return
+    if (kind === 'find') {
+      setFindHistory((prev) => {
+        const next = [val, ...prev.filter((x) => x !== val)].slice(0, 15)
+        localStorage.setItem('editormm-find-hist', JSON.stringify(next))
+        return next
+      })
+    } else {
+      setReplaceHistory((prev) => {
+        const next = [val, ...prev.filter((x) => x !== val)].slice(0, 15)
+        localStorage.setItem('editormm-rep-hist', JSON.stringify(next))
+        return next
+      })
+    }
+  }, [])
+
+  const selRangeLimit = useMemo(
+    () => (inSelection && cursor.selTo > cursor.selFrom ? { from: cursor.selFrom, to: cursor.selTo } : null),
+    [cursor.selFrom, cursor.selTo, inSelection]
   )
 
-  const allTabsMatches = useMemo(() => {
-    if (!showFind || !showFindResults || !findText) return []
-    const scopeTabs = findScope === 'all' ? tabs : [current]
-    const list: Array<{ tabId: string; tabName: string; item: MatchItem; idxInTab: number }> = []
-    for (const tb of scopeTabs) {
-      const mList =
-        tb.id === current.id
-          ? matches
-          : findMatches(tb.content, findText, matchCase, wholeWord, useRegex, useExtended)
-      for (let i = 0; i < mList.length; i++) {
-        list.push({ tabId: tb.id, tabName: tb.name, item: mList[i], idxInTab: i })
-        if (list.length >= 500) return list
-      }
-    }
-    return list
-  }, [current, findScope, findText, matchCase, matches, showFind, showFindResults, tabs, useExtended, useRegex, wholeWord])
+  const matches = useMemo(
+    () => findMatches(current.content, findText, matchCase, wholeWord, searchMode, dotAll, selRangeLimit),
+    [current.content, dotAll, findText, matchCase, searchMode, selRangeLimit, wholeWord]
+  )
 
   const searchHighlights = useMemo(
     () =>
@@ -775,40 +815,255 @@ function App() {
 
   useEffect(() => {
     setMatchIdx(0)
-  }, [findText, matchCase, wholeWord, useRegex, useExtended, current.id])
+  }, [findText, matchCase, wholeWord, searchMode, dotAll, inSelection, current.id])
 
   const jumpToMatch = useCallback(
     (direction: 1 | -1) => {
-      if (matches.length === 0) return
-      const next = (matchIdx + direction + matches.length) % matches.length
+      pushHistory('find', findText)
+      if (matches.length === 0) {
+        setFindStatus(locale === 'zh' ? `未找到 "${findText}"` : `Can't find "${findText}"`)
+        return
+      }
+      const step = backward ? -direction : direction
+      let next = matchIdx + step
+      if (next >= matches.length) {
+        if (!wrapAround) {
+          setFindStatus(locale === 'zh' ? '已到达文档末尾' : 'Reached end of document')
+          return
+        }
+        next = 0
+      } else if (next < 0) {
+        if (!wrapAround) {
+          setFindStatus(locale === 'zh' ? '已到达文档开头' : 'Reached start of document')
+          return
+        }
+        next = matches.length - 1
+      }
       setMatchIdx(next)
-      setSelectionRange(matches[next])
+      setSelectionRange({ from: matches[next].from, to: matches[next].to })
+      setFindStatus(locale === 'zh' ? `匹配 ${next + 1} / ${matches.length}` : `Match ${next + 1} of ${matches.length}`)
     },
-    [matchIdx, matches]
+    [backward, findText, locale, matchIdx, matches, pushHistory, wrapAround]
   )
 
+  const handleCountMatches = useCallback(() => {
+    pushHistory('find', findText)
+    setFindStatus(
+      locale === 'zh' ? `计数：共找到 ${matches.length} 处匹配` : `Count: ${matches.length} match(es)`
+    )
+  }, [findText, locale, matches.length, pushHistory])
+
+  const handleFindAllCurrent = useCallback(() => {
+    pushHistory('find', findText)
+    const items: SearchResultEntry[] = matches.map((m) => ({
+      tabId: current.id,
+      path: current.path,
+      name: current.name,
+      line: m.line,
+      from: m.from,
+      to: m.to,
+      lineText: m.lineText,
+    }))
+    setSearchResults({
+      title: locale === 'zh' ? `"${findText}" — 当前文件 (${items.length} 处)` : `"${findText}" — Current File (${items.length})`,
+      items,
+    })
+    setFindStatus(locale === 'zh' ? `当前文件找到 ${items.length} 处匹配` : `Found ${items.length} in current file`)
+  }, [current.id, current.name, current.path, findText, locale, matches, pushHistory])
+
+  const handleFindAllOpenTabs = useCallback(() => {
+    pushHistory('find', findText)
+    const items: SearchResultEntry[] = []
+    for (const tb of tabs) {
+      const mList =
+        tb.id === current.id
+          ? matches
+          : findMatches(tb.content, findText, matchCase, wholeWord, searchMode, dotAll)
+      for (const m of mList) {
+        items.push({
+          tabId: tb.id,
+          path: tb.path,
+          name: tb.name,
+          line: m.line,
+          from: m.from,
+          to: m.to,
+          lineText: m.lineText,
+        })
+        if (items.length >= 1500) break
+      }
+      if (items.length >= 1500) break
+    }
+    setSearchResults({
+      title:
+        locale === 'zh'
+          ? `"${findText}" — 全部打开文件 (${items.length} 处)`
+          : `"${findText}" — All Open Tabs (${items.length})`,
+      items,
+    })
+    setFindStatus(locale === 'zh' ? `所有打开文件共找到 ${items.length} 处` : `Found ${items.length} across open tabs`)
+  }, [current.id, dotAll, findText, locale, matchCase, matches, pushHistory, searchMode, tabs, wholeWord])
+
   const replaceCurrent = useCallback(() => {
-    if (matches.length === 0) return
+    pushHistory('find', findText)
+    pushHistory('replace', replaceText)
+    if (matches.length === 0) {
+      setFindStatus(locale === 'zh' ? '没有可替换的匹配项' : 'No match to replace')
+      return
+    }
     const target = matches[matchIdx % matches.length]
-    const rep = useExtended ? unescapeExtended(replaceText) : replaceText
+    const rep = searchMode === 'extended' ? unescapeExtended(replaceText) : replaceText
     const nextContent =
       current.content.slice(0, target.from) + rep + current.content.slice(target.to)
     updateCurrent({ content: nextContent, dirty: true })
-    notify(t.replacedOne)
-  }, [current.content, matchIdx, matches, notify, replaceText, t, updateCurrent, useExtended])
+    setFindStatus(t.replacedOne)
+  }, [current.content, findText, locale, matchIdx, matches, pushHistory, replaceText, searchMode, t.replacedOne, updateCurrent])
 
   const replaceAll = useCallback(() => {
-    if (!findText || matches.length === 0) return
-    const regex = buildSearchRegex(findText, matchCase, wholeWord, useRegex, useExtended)
-    if (!regex) {
-      notify(t.invalidRegex)
+    pushHistory('find', findText)
+    pushHistory('replace', replaceText)
+    if (!findText || matches.length === 0) {
+      setFindStatus(locale === 'zh' ? '没有可替换的匹配项' : 'No matches to replace')
       return
     }
-    const rep = useExtended ? unescapeExtended(replaceText) : replaceText
-    const nextContent = current.content.replace(regex, rep)
-    updateCurrent({ content: nextContent, dirty: true })
-    notify(t.replacedMany(matches.length))
-  }, [current.content, findText, matchCase, matches.length, notify, replaceText, t, updateCurrent, useExtended, useRegex, wholeWord])
+    const regex = buildSearchRegex(findText, matchCase, wholeWord, searchMode, dotAll)
+    if (!regex) {
+      setFindStatus(t.invalidRegex)
+      return
+    }
+    const rep = searchMode === 'extended' ? unescapeExtended(replaceText) : replaceText
+    if (selRangeLimit) {
+      const slice = current.content.slice(selRangeLimit.from, selRangeLimit.to)
+      const replacedSlice = slice.replace(regex, rep)
+      const nextContent =
+        current.content.slice(0, selRangeLimit.from) + replacedSlice + current.content.slice(selRangeLimit.to)
+      updateCurrent({ content: nextContent, dirty: true })
+    } else {
+      const nextContent = current.content.replace(regex, rep)
+      updateCurrent({ content: nextContent, dirty: true })
+    }
+    setFindStatus(t.replacedMany(matches.length))
+  }, [current.content, dotAll, findText, locale, matchCase, matches.length, pushHistory, replaceText, searchMode, selRangeLimit, t, updateCurrent, wholeWord])
+
+  const replaceAllOpenTabs = useCallback(() => {
+    pushHistory('find', findText)
+    pushHistory('replace', replaceText)
+    const regex = buildSearchRegex(findText, matchCase, wholeWord, searchMode, dotAll)
+    if (!regex) {
+      setFindStatus(t.invalidRegex)
+      return
+    }
+    const rep = searchMode === 'extended' ? unescapeExtended(replaceText) : replaceText
+    let total = 0
+    let changedTabs = 0
+    setTabs((prev) =>
+      prev.map((tb) => {
+        const c = (tb.content.match(regex) || []).length
+        if (c === 0) return tb
+        total += c
+        changedTabs += 1
+        return { ...tb, content: tb.content.replace(regex, rep), dirty: true }
+      })
+    )
+    setFindStatus(
+      locale === 'zh'
+        ? `已在 ${changedTabs} 个打开文件中替换 ${total} 处`
+        : `Replaced ${total} match(es) in ${changedTabs} open tab(s)`
+    )
+  }, [dotAll, findText, locale, matchCase, pushHistory, replaceText, searchMode, t.invalidRegex, wholeWord])
+
+  const handlePickDir = useCallback(async () => {
+    const folder = await pickFolder()
+    if (folder) setDirPath(folder)
+  }, [])
+
+  const handleFindInFiles = useCallback(async () => {
+    if (!dirPath.trim() || !findText) {
+      setFindStatus(locale === 'zh' ? '请先输入查找目标并选择目录' : 'Enter query and directory first')
+      return
+    }
+    pushHistory('find', findText)
+    setSearchingDir(true)
+    setFindStatus(locale === 'zh' ? '正在扫描目录…' : 'Searching directory…')
+    try {
+      const hits = await searchInDirectory({
+        dir: dirPath.trim(),
+        query: findText,
+        filters: dirFilters,
+        includeSubdirs,
+        matchCase,
+        wholeWord,
+        useRegex: searchMode === 'regex',
+        dotAll,
+        useExtended: searchMode === 'extended',
+      })
+      setSearchResults({
+        title:
+          locale === 'zh'
+            ? `"${findText}" — 目录查找 (${hits.length} 处)`
+            : `"${findText}" — Find in Files (${hits.length})`,
+        items: hits,
+      })
+      setFindStatus(locale === 'zh' ? `目录中共找到 ${hits.length} 处匹配` : `Found ${hits.length} hit(s) in files`)
+    } catch (err) {
+      setFindStatus(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSearchingDir(false)
+    }
+  }, [dirFilters, dirPath, dotAll, findText, includeSubdirs, locale, matchCase, pushHistory, searchMode, wholeWord])
+
+  const handleReplaceInFiles = useCallback(async () => {
+    if (!dirPath.trim() || !findText) {
+      setFindStatus(locale === 'zh' ? '请先输入查找目标并选择目录' : 'Enter query and directory first')
+      return
+    }
+    pushHistory('find', findText)
+    pushHistory('replace', replaceText)
+    setSearchingDir(true)
+    try {
+      const res = await replaceInDirectory({
+        dir: dirPath.trim(),
+        query: findText,
+        replacement: replaceText,
+        filters: dirFilters,
+        includeSubdirs,
+        matchCase,
+        wholeWord,
+        useRegex: searchMode === 'regex',
+        dotAll,
+        useExtended: searchMode === 'extended',
+      })
+      setFindStatus(
+        locale === 'zh'
+          ? `已在 ${res.filesModified} 个文件中替换 ${res.totalReplacements} 处`
+          : `Replaced ${res.totalReplacements} in ${res.filesModified} file(s)`
+      )
+    } catch (err) {
+      setFindStatus(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSearchingDir(false)
+    }
+  }, [dirFilters, dirPath, dotAll, findText, includeSubdirs, locale, matchCase, pushHistory, replaceText, searchMode, wholeWord])
+
+  const handleMarkAll = useCallback(() => {
+    pushHistory('find', findText)
+    setMarkedRanges((prev) => ({ ...prev, [current.id]: matches }))
+    setFindStatus(locale === 'zh' ? `已标记 ${matches.length} 处匹配` : `Marked ${matches.length} match(es)`)
+  }, [current.id, findText, locale, matches, pushHistory])
+
+  const handleClearMarks = useCallback(() => {
+    setMarkedRanges((prev) => ({ ...prev, [current.id]: [] }))
+    setFindStatus(locale === 'zh' ? '已清除当前文件所有标记' : 'Cleared all marks')
+  }, [current.id, locale])
+
+  const handleCopyMarked = useCallback(async () => {
+    const list = markedRanges[current.id] ?? []
+    if (list.length === 0) {
+      setFindStatus(locale === 'zh' ? '当前没有已标记文本' : 'No marked text to copy')
+      return
+    }
+    await navigator.clipboard.writeText(list.map((m) => m.text).join('\n'))
+    setFindStatus(locale === 'zh' ? `已复制 ${list.length} 条标记文本` : `Copied ${list.length} marked item(s)`)
+  }, [current.id, locale, markedRanges])
 
   const toggleLineEnding = useCallback(() => {
     const nextEnding: 'LF' | 'CRLF' = current.lineEnding === 'LF' ? 'CRLF' : 'LF'
@@ -919,9 +1174,16 @@ function App() {
       } else if (mod && e.shiftKey && k === 'v') {
         e.preventDefault()
         setMdMode((m) => (m === 'edit' ? 'split' : m === 'split' ? 'preview' : 'edit'))
+      } else if (mod && e.shiftKey && k === 'f') {
+        e.preventDefault()
+        if (cursor.selectedText) setFindText(cursor.selectedText)
+        setFindTab('files')
+        setShowFind(true)
+        setTimeout(() => findInputRef.current?.focus(), 0)
       } else if (mod && k === 'f') {
         e.preventDefault()
         if (cursor.selectedText) setFindText(cursor.selectedText)
+        setFindTab('find')
         setShowFind(true)
         setTimeout(() => {
           findInputRef.current?.focus()
@@ -930,8 +1192,8 @@ function App() {
       } else if (mod && k === 'h') {
         e.preventDefault()
         if (cursor.selectedText) setFindText(cursor.selectedText)
+        setFindTab('replace')
         setShowFind(true)
-        setShowReplaceRow(true)
         setTimeout(() => {
           if (cursor.selectedText || findText) {
             replaceInputRef.current?.focus()
@@ -1273,143 +1535,57 @@ function App() {
 
       {/* Main Editor / Preview Stage */}
       <main className="editor-stage">
-        {showFind && (
-          <div className="find-float glass-float">
-            <div className="find-row">
-              <button
-                className="mini-btn"
-                title={t.toggleReplace}
-                onClick={() => setShowReplaceRow((v) => !v)}
-              >
-                {showReplaceRow ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              </button>
-              <input
-                ref={findInputRef}
-                placeholder={t.findPlaceholder}
-                value={findText}
-                onChange={(e) => setFindText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') jumpToMatch(e.shiftKey ? -1 : 1)
-                }}
-              />
-              <button
-                className={'mini-toggle ' + (matchCase ? 'on' : '')}
-                title={t.matchCase}
-                onClick={() => setMatchCase((v) => !v)}
-              >
-                Aa
-              </button>
-              <button
-                className={'mini-toggle ' + (wholeWord ? 'on' : '')}
-                title={t.wholeWord}
-                onClick={() => setWholeWord((v) => !v)}
-              >
-                W
-              </button>
-              <button
-                className={'mini-toggle ' + (useExtended ? 'on' : '')}
-                title={t.extendedEscape}
-                onClick={() => {
-                  setUseExtended((v) => !v)
-                  if (!useExtended) setUseRegex(false)
-                }}
-              >
-                \n
-              </button>
-              <button
-                className={'mini-toggle ' + (useRegex ? 'on' : '')}
-                title={t.regex}
-                onClick={() => {
-                  setUseRegex((v) => !v)
-                  if (!useRegex) setUseExtended(false)
-                }}
-              >
-                .*
-              </button>
-              <span className="match-badge">
-                {findText ? (matches.length ? `${(matchIdx % matches.length) + 1}/${matches.length}` : '0/0') : ''}
-              </span>
-              <button className="mini-btn" title={t.prev} onClick={() => jumpToMatch(-1)}>
-                <ChevronUp size={14} />
-              </button>
-              <button className="mini-btn" title={t.next} onClick={() => jumpToMatch(1)}>
-                <ChevronDown size={14} />
-              </button>
-              <button
-                className={'mini-btn ' + (showFindResults ? 'on' : '')}
-                title={t.findAllHere}
-                onClick={() => setShowFindResults((v) => !v)}
-              >
-                <ListFilter size={13} />
-              </button>
-              <button className="mini-btn" title={`${t.close} (Esc)`} onClick={() => setShowFind(false)}>
-                <X size={14} />
-              </button>
-            </div>
-
-            {showReplaceRow && (
-              <div className="find-row replace-row">
-                <input
-                  ref={replaceInputRef}
-                  placeholder={t.replacePlaceholder}
-                  value={replaceText}
-                  onChange={(e) => setReplaceText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') replaceCurrent()
-                  }}
-                />
-                <button className="mini-action" onClick={replaceCurrent}>
-                  {t.replace}
-                </button>
-                <button className="mini-action" onClick={replaceAll}>
-                  {t.replaceAll}
-                </button>
-              </div>
-            )}
-
-            {showFindResults && findText && (
-              <div className="find-results">
-                <div className="find-results-head">
-                  <span>{allTabsMatches.length ? t.matchesFound(allTabsMatches.length) : t.noMatches}</span>
-                  <div className="scope-switch">
-                    <button
-                      className={findScope === 'current' ? 'active' : ''}
-                      onClick={() => setFindScope('current')}
-                    >
-                      {t.scopeCurrent}
-                    </button>
-                    <button
-                      className={findScope === 'all' ? 'active' : ''}
-                      onClick={() => setFindScope('all')}
-                    >
-                      {t.scopeAllTabs}
-                    </button>
-                  </div>
-                </div>
-                <div className="find-results-list">
-                  {allTabsMatches.map((entry, i) => (
-                    <button
-                      key={`${entry.tabId}-${entry.item.from}-${i}`}
-                      className="find-result-item"
-                      onClick={() => {
-                        if (entry.tabId !== current.id) setActive(entry.tabId)
-                        setMatchIdx(entry.idxInTab)
-                        setTimeout(() => {
-                          setSelectionRange({ from: entry.item.from, to: entry.item.to })
-                        }, 0)
-                      }}
-                    >
-                      <span className="res-loc">
-                        {findScope === 'all' ? `${entry.tabName}:${entry.item.line}` : `L${entry.item.line}`}
-                      </span>
-                      <span className="res-text">{entry.item.lineText}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        <FindDialog
+          open={showFind}
+          activeTab={findTab}
+          onTabChange={setFindTab}
+          onClose={() => setShowFind(false)}
+          locale={locale}
+          findText={findText}
+          onFindTextChange={setFindText}
+          replaceText={replaceText}
+          onReplaceTextChange={setReplaceText}
+          findHistory={findHistory}
+          replaceHistory={replaceHistory}
+          matchCase={matchCase}
+          onMatchCaseChange={setMatchCase}
+          wholeWord={wholeWord}
+          onWholeWordChange={setWholeWord}
+          wrapAround={wrapAround}
+          onWrapAroundChange={setWrapAround}
+          backward={backward}
+          onBackwardChange={setBackward}
+          inSelection={inSelection}
+          onInSelectionChange={setInSelection}
+          searchMode={searchMode}
+          onSearchModeChange={setSearchMode}
+          dotAll={dotAll}
+          onDotAllChange={setDotAll}
+          dirPath={dirPath}
+          onDirPathChange={setDirPath}
+          dirFilters={dirFilters}
+          onDirFiltersChange={setDirFilters}
+          includeSubdirs={includeSubdirs}
+          onIncludeSubdirsChange={setIncludeSubdirs}
+          onPickFolder={() => void handlePickDir()}
+          onFindNext={() => jumpToMatch(1)}
+          onFindPrev={() => jumpToMatch(-1)}
+          onCount={handleCountMatches}
+          onFindAllCurrent={handleFindAllCurrent}
+          onFindAllOpenTabs={handleFindAllOpenTabs}
+          onReplaceOne={replaceCurrent}
+          onReplaceAllCurrent={replaceAll}
+          onReplaceAllOpenTabs={replaceAllOpenTabs}
+          onFindInFiles={() => void handleFindInFiles()}
+          onReplaceInFiles={() => void handleReplaceInFiles()}
+          onMarkAll={handleMarkAll}
+          onClearMarks={handleClearMarks}
+          onCopyMarked={() => void handleCopyMarked()}
+          statusText={findStatus}
+          searchingDir={searchingDir}
+          findInputRef={findInputRef}
+          replaceInputRef={replaceInputRef}
+        />
 
         {showGoto && (
           <div className="modal-backdrop" onMouseDown={() => setShowGoto(false)}>
@@ -1532,6 +1708,7 @@ function App() {
             gotoLine={gotoLine}
             selectionRange={selectionRange}
             searchHighlights={searchHighlights}
+            markHighlights={markedRanges[current.id] ?? null}
             onChange={handleEditorChange}
             onCursorChange={setCursor}
           />
@@ -1542,6 +1719,52 @@ function App() {
           </aside>
         )}
       </main>
+
+      {searchResults && (
+        <section className="results-dock">
+          <div className="results-dock-head">
+            <span>{searchResults.title}</span>
+            <button className="mini-btn" title={t.close} onClick={() => setSearchResults(null)}>
+              <X size={13} />
+            </button>
+          </div>
+          <div className="results-dock-list">
+            {searchResults.items.length === 0 ? (
+              <div className="results-empty">{t.noMatches}</div>
+            ) : (
+              searchResults.items.map((item, idx) => (
+                <button
+                  key={`${item.path || item.tabId}-${item.from}-${idx}`}
+                  className="find-result-item"
+                  onClick={async () => {
+                    if (item.tabId) {
+                      setActive(item.tabId)
+                    } else if (item.path) {
+                      const existing = tabs.find((tb) => tb.path === item.path)
+                      if (existing) {
+                        setActive(existing.id)
+                      } else {
+                        try {
+                          const opened = await openFileByPath(item.path)
+                          openOpenedFile(opened)
+                        } catch {
+                          return
+                        }
+                      }
+                    }
+                    setTimeout(() => {
+                      setSelectionRange({ from: item.from, to: item.to })
+                    }, 30)
+                  }}
+                >
+                  <span className="res-loc">{item.name}:{item.line}</span>
+                  <span className="res-text">{item.lineText}</span>
+                </button>
+              ))
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Ultra-slim Status Bar */}
       <footer className="statusbar">

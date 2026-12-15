@@ -20,6 +20,8 @@ export interface CursorInfo {
   col: number
   selected: number
   selectedText: string
+  selFrom: number
+  selTo: number
 }
 
 export interface SearchHighlightPayload {
@@ -37,11 +39,36 @@ interface CodeEditorProps {
   gotoLine: { line: number; seq: number } | null
   selectionRange: { from: number; to: number } | null
   searchHighlights: SearchHighlightPayload | null
+  markHighlights: Array<{ from: number; to: number }> | null
   onChange: (value: string) => void
   onCursorChange: (info: CursorInfo) => void
 }
 
 const setSearchHighlights = StateEffect.define<SearchHighlightPayload>()
+const setMarkHighlights = StateEffect.define<Array<{ from: number; to: number }>>()
+
+const markHighlightField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none
+  },
+  update(deco, tr) {
+    for (const e of tr.effects) {
+      if (e.is(setMarkHighlights)) {
+        const builder = new RangeSetBuilder<Decoration>()
+        const maxLen = tr.state.doc.length
+        for (const m of e.value) {
+          if (m.from >= 0 && m.to > m.from && m.to <= maxLen) {
+            builder.add(m.from, m.to, Decoration.mark({ class: 'cm-mark-match' }))
+          }
+        }
+        return builder.finish()
+      }
+    }
+    if (tr.docChanged) return deco.map(tr.changes)
+    return deco
+  },
+  provide: (f) => EditorView.decorations.from(f),
+})
 
 const searchHighlightField = StateField.define<DecorationSet>({
   create() {
@@ -206,6 +233,11 @@ function createThemeExtension(dark: boolean, fontSize: number): Extension {
           outline: dark ? '1px solid rgba(56, 189, 248, 0.9)' : '1px solid rgba(37, 99, 235, 0.85)',
           borderRadius: '2px',
         },
+        '.cm-mark-match': {
+          backgroundColor: dark ? 'rgba(244, 63, 94, 0.32)' : 'rgba(244, 63, 94, 0.26)',
+          borderBottom: '1px solid rgba(244, 63, 94, 0.85)',
+          borderRadius: '2px',
+        },
       },
       { dark }
     ),
@@ -223,6 +255,7 @@ export function CodeEditor({
   gotoLine,
   selectionRange,
   searchHighlights,
+  markHighlights,
   onChange,
   onCursorChange,
 }: CodeEditorProps) {
@@ -257,6 +290,8 @@ export function CodeEditor({
           col: sel.head - line.from + 1,
           selected,
           selectedText: rawSel.includes('\n') ? '' : rawSel,
+          selFrom: Math.min(sel.from, sel.to),
+          selTo: Math.max(sel.from, sel.to),
         })
       }
     })
@@ -267,6 +302,7 @@ export function CodeEditor({
         basicSetup,
         notepadPPKeymap,
         searchHighlightField,
+        markHighlightField,
         langComp.current.of(getLanguageExtension(language)),
         themeComp.current.of(createThemeExtension(dark, fontSize)),
         wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),
@@ -295,7 +331,7 @@ export function CodeEditor({
         selection: { anchor: 0 },
       })
       const line = view.state.doc.lineAt(0)
-      onCursorRef.current({ line: line.number, col: 1, selected: 0, selectedText: '' })
+      onCursorRef.current({ line: line.number, col: 1, selected: 0, selectedText: '', selFrom: 0, selTo: 0 })
       return
     }
     if (currentDoc !== value) {
@@ -338,6 +374,14 @@ export function CodeEditor({
       ),
     })
   }, [searchHighlights, tabId])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: setMarkHighlights.of(markHighlights ?? []),
+    })
+  }, [markHighlights, tabId])
 
   useEffect(() => {
     const view = viewRef.current

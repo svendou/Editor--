@@ -157,3 +157,53 @@ export async function downloadAndInstallUpdate(
     totalBytes: totalBytes ?? 0,
   })
 }
+
+export interface DirSearchHit {
+  path: string
+  name: string
+  line: number
+  from: number
+  to: number
+  lineText: string
+}
+
+export interface DirReplaceResult {
+  filesModified: number
+  totalReplacements: number
+}
+
+export async function pickFolder(): Promise<string | null> {
+  if (!isTauri()) return null
+  return tauriInvoke<string | null>('pick_folder')
+}
+
+export async function searchInDirectory(params: {
+  dir: string
+  query: string
+  filters: string
+  includeSubdirs: boolean
+  matchCase: boolean
+  wholeWord: boolean
+  useRegex: boolean
+  dotAll: boolean
+  useExtended: boolean
+}): Promise<DirSearchHit[]> {
+  if (!isTauri()) return []
+  return tauriInvoke<DirSearchHit[]>('search_in_directory', params)
+}
+
+export async function replaceInDirectory(params: {
+  dir: string
+  query: string
+  replacement: string
+  filters: string
+  includeSubdirs: boolean
+  matchCase: boolean
+  wholeWord: boolean
+  useRegex: boolean
+  dotAll: boolean
+  useExtended: boolean
+}): Promise<DirReplaceResult> {
+  if (!isTauri()) return { filesModified: 0, totalReplacements: 0 }
+  return tauriInvoke<DirReplaceResult>('replace_in_directory', params)
+}
