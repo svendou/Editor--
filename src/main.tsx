@@ -4,6 +4,7 @@ import {
   ArrowUpCircle,
   Check,
   ChevronUp,
+  Lock,
   Minus,
   Pin,
   Plus,
@@ -110,6 +111,7 @@ type Tab = {
   externalChanged?: boolean
   largeFile?: boolean
   pinned?: boolean
+  readOnly?: boolean
 }
 
 function makeEmptyTab(index: number, prefix: string): Tab {
@@ -274,6 +276,7 @@ function App() {
   const [showShortcuts, setShowShortcuts] = useState(false)
   const [zenMode, setZenMode] = useState(false)
   const [resultsHeight, setResultsHeight] = useState(200)
+  const [resultsLimit, setResultsLimit] = useState(300)
   const [fontFamily, setFontFamily] = useState<'mono' | 'sans' | 'serif'>(() => {
     const f = localStorage.getItem('editormm-font-family')
     return f === 'sans' || f === 'serif' ? f : 'mono'
@@ -572,6 +575,26 @@ function App() {
       return [...pinned, ...normal]
     })
   }, [])
+
+  const focusEditor = useCallback(() => {
+    window.setTimeout(() => {
+      document.querySelector<HTMLElement>('.cm-content')?.focus()
+    }, 20)
+  }, [])
+
+  const toggleReadOnlyTab = useCallback(
+    (id?: string) => {
+      setTabCtxMenu(null)
+      setOpenMenu(null)
+      const targetId = id ?? current.id
+      const target = tabs.find((tb) => tb.id === targetId)
+      if (!target) return
+      const nextRo = !target.readOnly
+      setTabs((prev) => prev.map((tb) => (tb.id === targetId ? { ...tb, readOnly: nextRo } : tb)))
+      notify(nextRo ? t.readOnlyOn : t.readOnlyOff)
+    },
+    [current.id, notify, t.readOnlyOff, t.readOnlyOn, tabs]
+  )
 
   const reorderTabs = useCallback((fromId: string, toId: string) => {
     if (fromId === toId) return
@@ -2325,6 +2348,7 @@ function App() {
       { id: 'bmcopy', category: t.menuEdit, label: t.copyBookmarks, run: () => void copyBookmarkedLines() },
       { id: 'bmdel', category: t.menuEdit, label: t.deleteBookmarks, run: deleteBookmarkedLines },
       { id: 'zen', category: t.menuView, label: t.zenMode, shortcut: 'F11', run: () => setZenMode((v) => !v) },
+      { id: 'readonly', category: t.menuEdit, label: t.toggleReadOnly, run: () => toggleReadOnlyTab() },
       { id: 'f5date', category: t.menuEdit, label: t.insertDateTime, shortcut: 'F5', run: insertDateTime },
       { id: 'uuid', category: t.menuEdit, label: t.insertUuid, run: insertUuid },
       { id: 'copymd', category: t.menuEdit, label: t.copyAsMd, run: () => void copyAsMarkdownBlock() },
@@ -2378,6 +2402,7 @@ function App() {
       smartFormatDocument,
       t,
       toggleBookmarkAtLine,
+      toggleReadOnlyTab,
       toggleSplitEditor,
     ]
   )
@@ -2468,6 +2493,7 @@ function App() {
               title={tab.path || tab.name}
             >
               {tab.pinned && <Pin size={10} className="pin-ic" />}
+              {tab.readOnly && <Lock size={10} className="ro-ic" />}
               <span className="tab-name">{tab.name}</span>
               {tab.dirty && <span className="dirty-dot" />}
               <button
@@ -2792,6 +2818,9 @@ function App() {
             <button onClick={() => cloneTabById(targetTab.id)}>
               <span>{t.cloneTab}</span>
             </button>
+            <button onClick={() => toggleReadOnlyTab(targetTab.id)}>
+              <span>{t.toggleReadOnly}</span>
+            </button>
             <div className="pop-sep" />
             <button onClick={() => { setTabCtxMenu(null); requestCloseTab(targetTab.id) }}>
               <span>{t.close}</span><kbd>{mac ? '⌘W' : 'Ctrl+W'}</kbd>
@@ -2991,7 +3020,7 @@ function App() {
           open={showFind}
           activeTab={findTab}
           onTabChange={setFindTab}
-          onClose={() => setShowFind(false)}
+          onClose={() => { setShowFind(false); focusEditor() }}
           locale={locale}
           findText={findText}
           onFindTextChange={setFindText}
@@ -3130,7 +3159,7 @@ function App() {
                   </div>
                   <div className="progress-track">
                     <div
-                      className="progress-bar"
+                      className="progress-bar update-progress-fill"
                       style={{
                         width:
                           updateProgress.total > 0
@@ -3143,18 +3172,20 @@ function App() {
               )}
               <div className="modal-actions">
                 <button
-                  className="mini-action primary"
-                  disabled={updating}
-                  onClick={() => void handleInstallUpdate()}
-                >
-                  {updating ? t.updating : t.updateNow}
-                </button>
-                <button
-                  className="mini-action"
+                  type="button"
+                  className="lg-act-btn"
                   disabled={updating}
                   onClick={() => setShowUpdateModal(false)}
                 >
                   {t.cancel}
+                </button>
+                <button
+                  type="button"
+                  className="lg-act-btn primary"
+                  disabled={updating}
+                  onClick={() => void handleInstallUpdate()}
+                >
+                  {updating ? t.updating : t.updateNow}
                 </button>
               </div>
             </div>
@@ -3287,6 +3318,7 @@ function App() {
             tabSize={tabSize}
             useTabs={useTabs}
             showWhitespace={showWhitespace}
+            readOnly={Boolean(current.readOnly)}
             gotoLine={gotoLine}
             selectionRange={selectionRange}
             searchHighlights={searchHighlights}
@@ -3355,6 +3387,7 @@ function App() {
               tabSize={tabSize}
               useTabs={useTabs}
               showWhitespace={showWhitespace}
+              readOnly={Boolean(splitTab.readOnly)}
               gotoLine={null}
               selectionRange={null}
               searchHighlights={null}
@@ -3426,7 +3459,7 @@ function App() {
             {searchResults.items.length === 0 ? (
               <div className="results-empty">{t.noMatches}</div>
             ) : (
-              searchResults.items.map((item, idx) => (
+              searchResults.items.slice(0, resultsLimit).map((item, idx) => (
                 <button
                   key={`${item.path || item.tabId}-${item.from}-${idx}`}
                   className="find-result-item"
@@ -3456,6 +3489,18 @@ function App() {
                 </button>
               ))
             )}
+            {searchResults.items.length > resultsLimit && (
+              <div className="lg-load-more">
+                <span>
+                  {locale === 'zh'
+                    ? `已显示 ${resultsLimit} / ${searchResults.items.length} 条结果`
+                    : `Showing ${resultsLimit} of ${searchResults.items.length} results`}
+                </span>
+                <button type="button" className="lg-act-btn" onClick={() => setResultsLimit((v) => v + 300)}>
+                  {locale === 'zh' ? '加载更多 (+300)' : 'Load +300'}
+                </button>
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -3481,6 +3526,11 @@ function App() {
         </span>
         <div className="status-meta">
           {current.largeFile && <span className="status-tag">{t.turboMode}</span>}
+          {current.readOnly && (
+            <button className="status-tag ro-tag" title={t.toggleReadOnly} onClick={() => toggleReadOnlyTab()}>
+              <Lock size={10} /> {t.readOnlyBadge}
+            </button>
+          )}
           {tailing && (
             <button className="status-tag tail-on" onClick={() => setTailing(false)}>
               Tail

@@ -41,6 +41,7 @@ interface CodeEditorProps {
   tabSize: number
   useTabs: boolean
   showWhitespace?: boolean
+  readOnly?: boolean
   gotoLine: { line: number; seq: number } | null
   selectionRange: { from: number; to: number } | null
   searchHighlights: SearchHighlightPayload | null
@@ -306,6 +307,7 @@ export function CodeEditor({
   tabSize,
   useTabs,
   showWhitespace = false,
+  readOnly = false,
   gotoLine,
   selectionRange,
   searchHighlights,
@@ -323,6 +325,7 @@ export function CodeEditor({
   const wrapComp = useRef(new Compartment())
   const indentComp = useRef(new Compartment())
   const wsComp = useRef(new Compartment())
+  const readOnlyComp = useRef(new Compartment())
   const onChangeRef = useRef(onChange)
   const onCursorRef = useRef(onCursorChange)
   const onScrollRatioRef = useRef(onScrollRatio)
@@ -370,6 +373,7 @@ export function CodeEditor({
         themeComp.current.of(createThemeExtension(dark, fontSize, fontFamily, lineHeight)),
         wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),
         wsComp.current.of(showWhitespace ? highlightWhitespace() : []),
+        readOnlyComp.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
         indentComp.current.of([
           EditorState.tabSize.of(tabSize),
           indentUnit.of(useTabs ? '\t' : ' '.repeat(tabSize)),
@@ -464,6 +468,17 @@ export function CodeEditor({
       effects: wsComp.current.reconfigure(showWhitespace ? highlightWhitespace() : []),
     })
   }, [showWhitespace])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: readOnlyComp.current.reconfigure([
+        EditorState.readOnly.of(readOnly),
+        EditorView.editable.of(!readOnly),
+      ]),
+    })
+  }, [readOnly])
 
   useEffect(() => {
     const view = viewRef.current

@@ -3673,3 +3673,18 @@ input[type='number']::-webkit-outer-spin-button {
   color: var(--text-muted);
   border-top: 1px solid var(--border-hairline);
 }
+
+
+.ro-ic {
+  color: #f59e0b;
+  flex-shrink: 0;
+}
+
+.status-tag.ro-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
