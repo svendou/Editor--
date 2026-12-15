@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { basicSetup } from 'codemirror'
-import { Decoration, type DecorationSet, EditorView, keymap, type Command } from '@codemirror/view'
+import { Decoration, type DecorationSet, EditorView, highlightWhitespace, keymap, type Command } from '@codemirror/view'
 import {
   Compartment,
   EditorSelection,
@@ -38,6 +38,7 @@ interface CodeEditorProps {
   fontSize: number
   tabSize: number
   useTabs: boolean
+  showWhitespace?: boolean
   gotoLine: { line: number; seq: number } | null
   selectionRange: { from: number; to: number } | null
   searchHighlights: SearchHighlightPayload | null
@@ -289,6 +290,7 @@ export function CodeEditor({
   fontSize,
   tabSize,
   useTabs,
+  showWhitespace = false,
   gotoLine,
   selectionRange,
   searchHighlights,
@@ -305,6 +307,7 @@ export function CodeEditor({
   const themeComp = useRef(new Compartment())
   const wrapComp = useRef(new Compartment())
   const indentComp = useRef(new Compartment())
+  const wsComp = useRef(new Compartment())
   const onChangeRef = useRef(onChange)
   const onCursorRef = useRef(onCursorChange)
   const onScrollRatioRef = useRef(onScrollRatio)
@@ -350,6 +353,7 @@ export function CodeEditor({
         langComp.current.of(getLanguageExtension(language)),
         themeComp.current.of(createThemeExtension(dark, fontSize)),
         wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),
+        wsComp.current.of(showWhitespace ? highlightWhitespace() : []),
         indentComp.current.of([
           EditorState.tabSize.of(tabSize),
           indentUnit.of(useTabs ? '\t' : ' '.repeat(tabSize)),
@@ -421,6 +425,14 @@ export function CodeEditor({
       effects: wrapComp.current.reconfigure(wordWrap ? EditorView.lineWrapping : []),
     })
   }, [wordWrap])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: wsComp.current.reconfigure(showWhitespace ? highlightWhitespace() : []),
+    })
+  }, [showWhitespace])
 
   useEffect(() => {
     const view = viewRef.current

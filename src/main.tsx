@@ -56,7 +56,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.3.3'
+const APP_VERSION = '0.3.4'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -246,6 +246,7 @@ function App() {
   const [useTabs, setUseTabs] = useState(() => localStorage.getItem('editormm-use-tabs') === 'true')
   const [showPalette, setShowPalette] = useState(false)
   const [showIndentMenu, setShowIndentMenu] = useState(false)
+  const [showWhitespace, setShowWhitespace] = useState(() => localStorage.getItem('editormm-ws') === 'true')
   const [fontSize, setFontSize] = useState<number>(() => {
     const saved = Number(localStorage.getItem(FONT_KEY))
     return saved >= 10 && saved <= 28 ? saved : 13.5
@@ -354,6 +355,10 @@ function App() {
   useEffect(() => {
     localStorage.setItem('editormm-wrap', String(wordWrap))
   }, [wordWrap])
+
+  useEffect(() => {
+    localStorage.setItem('editormm-ws', String(showWhitespace))
+  }, [showWhitespace])
 
   useEffect(() => {
     localStorage.setItem('editormm-tab-size', String(tabSize))
@@ -754,6 +759,18 @@ function App() {
     setOpenMenu(null)
     await saveTabById(current)
   }, [current, saveTabById])
+
+  const handleSaveAll = useCallback(async () => {
+    setOpenMenu(null)
+    let count = 0
+    for (const tb of tabs) {
+      if (tb.dirty && tb.path) {
+        const ok = await saveTabById(tb)
+        if (ok) count += 1
+      }
+    }
+    notify(t.savedAll(count))
+  }, [notify, saveTabById, t, tabs])
 
   const handleSelectEncoding = useCallback(
     async (enc: string) => {
@@ -1522,7 +1539,10 @@ function App() {
         return
       }
 
-      if (mod && !e.shiftKey && k === 's') {
+      if (mod && e.altKey && k === 's') {
+        e.preventDefault()
+        void handleSaveAll()
+      } else if (mod && !e.shiftKey && k === 's') {
         e.preventDefault()
         void handleSave()
       } else if (mod && e.shiftKey && k === 's') {
@@ -1628,6 +1648,7 @@ function App() {
     findText,
     handleOpenFile,
     handleSave,
+    handleSaveAll,
     handleSaveAs,
     ctxMenu,
     diffState,
@@ -1668,6 +1689,7 @@ function App() {
       { id: 'open', category: t.menuFile, label: t.openFile, shortcut: mac ? '⌘O' : 'Ctrl+O', run: () => void handleOpenFile() },
       { id: 'folder', category: t.menuFile, label: t.openFolder, run: () => void handleOpenWorkspaceFolder() },
       { id: 'save', category: t.menuFile, label: t.save, shortcut: mac ? '⌘S' : 'Ctrl+S', run: () => void handleSave() },
+      { id: 'saveall', category: t.menuFile, label: t.saveAll, shortcut: mac ? '⌥⌘S' : 'Ctrl+Alt+S', run: () => void handleSaveAll() },
       { id: 'saveas', category: t.menuFile, label: t.saveAs, shortcut: mac ? '⇧⌘S' : 'Ctrl+Shift+S', run: () => void handleSaveAs() },
       { id: 'reopen', category: t.menuFile, label: t.reopenClosed, shortcut: mac ? '⇧⌘T' : 'Ctrl+Shift+T', run: reopenClosedTab },
       { id: 'exporthtml', category: t.menuFile, label: t.exportHtml, run: () => void handleExportHtml() },
@@ -1698,6 +1720,7 @@ function App() {
       { id: 'bmdel', category: t.menuEdit, label: t.deleteBookmarks, run: deleteBookmarkedLines },
       { id: 'tree', category: t.menuView, label: t.toggleSidebar, shortcut: mac ? '⌘B' : 'Ctrl+B', run: () => setShowTree((v) => !v) },
       { id: 'wrap', category: t.menuView, label: t.wordWrap, shortcut: mac ? '⌥Z' : 'Alt+Z', run: () => setWordWrap((v) => !v) },
+      { id: 'ws', category: t.menuView, label: t.showWhitespace, run: () => setShowWhitespace((v) => !v) },
       { id: 'theme', category: t.menuView, label: t.appearance, run: () => setDark((v) => !v) },
       { id: 'lang', category: t.menuView, label: t.uiLang, run: () => setLocale((l) => (l === 'zh' ? 'en' : 'zh')) },
       { id: 'split', category: t.menuView, label: t.splitEditor, shortcut: mac ? '⌘\\' : 'Ctrl+\\', run: toggleSplitEditor },
@@ -1720,6 +1743,7 @@ function App() {
       handleOpenFile,
       handleOpenWorkspaceFolder,
       handleSave,
+      handleSaveAll,
       handleSaveAs,
       locale,
       mac,
@@ -1884,6 +1908,7 @@ function App() {
                 )}
                 <div className="pop-sep" />
                 <button onClick={() => void handleSave()}><span>{t.save}</span><kbd>{mac ? '⌘S' : 'Ctrl+S'}</kbd></button>
+                <button onClick={() => void handleSaveAll()}><span>{t.saveAll}</span><kbd>{mac ? '⌥⌘S' : 'Ctrl+Alt+S'}</kbd></button>
                 <button onClick={() => void handleSaveAs()}><span>{t.saveAs}</span><kbd>{mac ? '⇧⌘S' : 'Ctrl+Shift+S'}</kbd></button>
                 {isMarkdown && (
                   <button onClick={() => void handleExportHtml()}><span>{t.exportHtml}</span></button>
@@ -1977,6 +2002,9 @@ function App() {
                 <div className="pop-sep" />
                 <button onClick={() => { setShowTree((v) => !v); setOpenMenu(null) }}>
                   <span>{t.toggleSidebar}</span><em>{showTree ? t.on : t.off}</em>
+                </button>
+                <button onClick={() => { setShowWhitespace((v) => !v); setOpenMenu(null) }}>
+                  <span>{t.showWhitespace}</span><em>{showWhitespace ? t.on : t.off}</em>
                 </button>
                 <button onClick={() => { setWordWrap((v) => !v); setOpenMenu(null) }}>
                   <span>{t.wordWrap}</span><em>{wordWrap ? t.on : t.off}</em>
@@ -2381,6 +2409,7 @@ function App() {
             fontSize={fontSize}
             tabSize={tabSize}
             useTabs={useTabs}
+            showWhitespace={showWhitespace}
             gotoLine={gotoLine}
             selectionRange={selectionRange}
             searchHighlights={searchHighlights}
@@ -2424,6 +2453,7 @@ function App() {
               fontSize={fontSize}
               tabSize={tabSize}
               useTabs={useTabs}
+            showWhitespace={showWhitespace}
               gotoLine={null}
               selectionRange={null}
               searchHighlights={null}

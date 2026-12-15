@@ -174,6 +174,9 @@ export const I18N = {
     closeSplit: '关闭分屏',
     chars: (n: number) => `${n} 字`,
     dblClickCopyPath: '双击复制路径',
+    saveAll: '全部保存',
+    savedAll: (n: number) => `已保存 ${n} 个文件`,
+    showWhitespace: '显示空白字符',
   },
   en: {
     untitled: 'Untitled',
@@ -348,5 +351,8 @@ export const I18N = {
     closeSplit: 'Close Split',
     chars: (n: number) => `${n} chars`,
     dblClickCopyPath: 'Double-click to copy path',
+    saveAll: 'Save All',
+    savedAll: (n: number) => `Saved ${n} file(s)`,
+    showWhitespace: 'Show Whitespace',
   },
 } as const
