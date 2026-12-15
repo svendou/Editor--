@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { ArrowLeftRight, Copy, Filter, X } from 'lucide-react'
 import { computeLineDiff } from '../lib/diffLines'
 
 interface DiffViewProps {
@@ -20,33 +20,117 @@ export function DiffView({
   onClose,
 }: DiffViewProps) {
   const zh = locale === 'zh'
-  const diff = useMemo(() => computeLineDiff(leftText, rightText), [leftText, rightText])
+  const [swapped, setSwapped] = useState(false)
+  const [changesOnly, setChangesOnly] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  const aTitle = swapped ? rightTitle : leftTitle
+  const bTitle = swapped ? leftTitle : rightTitle
+  const aText = swapped ? rightText : leftText
+  const bText = swapped ? leftText : rightText
+
+  const diff = useMemo(() => computeLineDiff(aText, bText), [aText, bText])
+
+  const visibleRows = useMemo(() => {
+    if (!changesOnly) {
+      return diff.lines.map((row, idx) => ({ type: 'line' as const, row, idx }))
+    }
+    // Keep changed lines + 2 context lines around each change
+    const keep = new Set<number>()
+    diff.lines.forEach((row, idx) => {
+      if (row.kind !== 'same') {
+        for (let k = Math.max(0, idx - 2); k <= Math.min(diff.lines.length - 1, idx + 2); k += 1) {
+          keep.add(k)
+        }
+      }
+    })
+    const out: Array<
+      | { type: 'line'; row: (typeof diff.lines)[number]; idx: number }
+      | { type: 'gap'; skipped: number; idx: number }
+    > = []
+    let skipped = 0
+    diff.lines.forEach((row, idx) => {
+      if (keep.has(idx)) {
+        if (skipped > 0) {
+          out.push({ type: 'gap', skipped, idx })
+          skipped = 0
+        }
+        out.push({ type: 'line', row, idx })
+      } else {
+        skipped += 1
+      }
+    })
+    if (skipped > 0) {
+      out.push({ type: 'gap', skipped, idx: diff.lines.length })
+    }
+    return out
+  }, [changesOnly, diff.lines])
+
+  const handleCopyPatch = async () => {
+    const header = `--- ${aTitle}\n+++ ${bTitle}\n`
+    const body = diff.lines
+      .map((row) => `${row.kind === 'add' ? '+' : row.kind === 'del' ? '-' : ' '}${row.text}`)
+      .join('\n')
+    try {
+      await navigator.clipboard.writeText(header + body)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1400)
+    } catch {
+      // ignore clipboard errors
+    }
+  }
 
   return (
     <section className="diff-view">
       <div className="diff-header">
         <div className="diff-titles">
-          <span className="diff-label">{leftTitle}</span>
+          <span className="diff-label">{aTitle}</span>
           <span className="diff-arrow">↔</span>
-          <span className="diff-label">{rightTitle}</span>
+          <span className="diff-label">{bTitle}</span>
           <span className="diff-stat add">+{diff.added}</span>
           <span className="diff-stat del">-{diff.removed}</span>
         </div>
-        <button className="mini-action" onClick={onClose}>
-          <X size={13} /> {zh ? '退出对比' : 'Exit Diff'}
-        </button>
+        <div className="diff-actions">
+          <button
+            className={'mini-action' + (changesOnly ? ' active' : '')}
+            onClick={() => setChangesOnly((v) => !v)}
+          >
+            <Filter size={12} /> {zh ? '仅看差异' : 'Changes Only'}
+          </button>
+          <button className="mini-action" onClick={() => setSwapped((v) => !v)}>
+            <ArrowLeftRight size={12} /> {zh ? '互换' : 'Swap'}
+          </button>
+          <button className="mini-action" onClick={() => void handleCopyPatch()}>
+            <Copy size={12} /> {copied ? (zh ? '已复制' : 'Copied') : zh ? '复制补丁' : 'Copy Patch'}
+          </button>
+          <button className="mini-action" onClick={onClose}>
+            <X size={13} /> {zh ? '退出对比' : 'Exit Diff'}
+          </button>
+        </div>
       </div>
       <div className="diff-body">
-        {diff.lines.map((row, idx) => (
-          <div key={idx} className={'diff-row ' + row.kind}>
-            <span className="diff-num">{row.leftNum ?? ''}</span>
-            <span className="diff-num">{row.rightNum ?? ''}</span>
-            <span className="diff-sign">
-              {row.kind === 'add' ? '+' : row.kind === 'del' ? '-' : ' '}
-            </span>
-            <span className="diff-code">{row.text || ' '}</span>
+        {diff.added === 0 && diff.removed === 0 ? (
+          <div className="diff-identical">
+            {zh ? '两份内容完全一致，无差异' : 'No differences — both contents are identical'}
           </div>
-        ))}
+        ) : (
+          visibleRows.map((entry) =>
+            entry.type === 'gap' ? (
+              <div key={`gap-${entry.idx}`} className="diff-gap">
+                ··· {zh ? `已折叠 ${entry.skipped} 行未变更内容` : `${entry.skipped} unchanged lines hidden`} ···
+              </div>
+            ) : (
+              <div key={entry.idx} className={'diff-row ' + entry.row.kind}>
+                <span className="diff-num">{entry.row.leftNum ?? ''}</span>
+                <span className="diff-num">{entry.row.rightNum ?? ''}</span>
+                <span className="diff-sign">
+                  {entry.row.kind === 'add' ? '+' : entry.row.kind === 'del' ? '-' : ' '}
+                </span>
+                <span className="diff-code">{entry.row.text || ' '}</span>
+              </div>
+            )
+          )
+        )}
       </div>
     </section>
   )

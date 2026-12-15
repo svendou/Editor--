@@ -2683,3 +2683,35 @@ button {
   color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
+
+
+/* DiffView Enhanced Actions & Folded Gap */
+.diff-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mini-action.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.diff-gap {
+  padding: 5px 14px;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: rgba(148, 163, 184, 0.08);
+  border-top: 1px dashed var(--border-hairline);
+  border-bottom: 1px dashed var(--border-hairline);
+  text-align: center;
+  user-select: none;
+}
+
+.diff-identical {
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
