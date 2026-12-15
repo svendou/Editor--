@@ -673,7 +673,8 @@ function App() {
           return [newTab]
         }
         const detected = detectIndentation(opened.content)
-        if (detected && detected.kind === 'spaces' && (detected.size === 2 || detected.size === 4)) {
+        if (detected) {
+          setUseTabs(detected.kind === 'tabs')
           setTabSize(detected.size)
         }
         setActive(id)
@@ -1757,6 +1758,7 @@ function App() {
       notify(t.indentUnclear)
       return
     }
+    setUseTabs(detected.kind === 'tabs')
     setTabSize(detected.size)
     const label = detected.kind === 'tabs' ? 'Tabs' : `${detected.size} Spaces`
     notify(t.detectedIndent(label))
@@ -3221,9 +3223,11 @@ function App() {
               dark={dark}
               wordWrap={wordWrap}
               fontSize={fontSize}
+              fontFamily={fontFamily}
+              lineHeight={lineHeight}
               tabSize={tabSize}
               useTabs={useTabs}
-            showWhitespace={showWhitespace}
+              showWhitespace={showWhitespace}
               gotoLine={null}
               selectionRange={null}
               searchHighlights={null}
@@ -3420,6 +3424,7 @@ function App() {
                   {useTabs && <Check size={12} />}
                 </button>
                 <div className="pop-sep" />
+                <button onClick={() => { setShowIndentMenu(false); handleDetectIndent() }}><span>{t.detectIndent}</span></button>
                 <button onClick={convertTabsToSpaces}><span>{t.tabsToSpaces}</span></button>
                 <button onClick={convertSpacesToTabs}><span>{t.spacesToTabs}</span></button>
               </div>
