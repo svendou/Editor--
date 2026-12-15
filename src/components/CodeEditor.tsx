@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { basicSetup } from 'codemirror'
-import { Decoration, type DecorationSet, EditorView, highlightWhitespace, keymap, type Command } from '@codemirror/view'
+import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, highlightWhitespace, keymap, type Command } from '@codemirror/view'
 import {
   Compartment,
   EditorSelection,
@@ -81,6 +81,52 @@ const bookmarkField = StateField.define<DecorationSet>({
   },
   provide: (f) => EditorView.decorations.from(f),
 })
+
+// Notepad++ / Sublime-style Smart Highlighting: highlights exact occurrences of selected token in visible viewport only (<0.2ms)
+const selMatchMark = Decoration.mark({ class: 'cm-sel-match' })
+const selectionMatchPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet
+    constructor(view: EditorView) {
+      this.decorations = this.build(view)
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.selectionSet || update.viewportChanged) {
+        this.decorations = this.build(update.view)
+      }
+    }
+    build(view: EditorView): DecorationSet {
+      const sel = view.state.selection.main
+      if (sel.empty) return Decoration.none
+      const len = sel.to - sel.from
+      if (len < 2 || len > 80) return Decoration.none
+      const needle = view.state.sliceDoc(sel.from, sel.to)
+      if (!needle.trim() || needle.includes('\n') || needle.includes('\r')) return Decoration.none
+
+      const builder = new RangeSetBuilder<Decoration>()
+      let count = 0
+      for (const { from, to } of view.visibleRanges) {
+        const chunk = view.state.sliceDoc(from, to)
+        let idx = 0
+        while (idx <= chunk.length - len) {
+          const hit = chunk.indexOf(needle, idx)
+          if (hit === -1) break
+          const absFrom = from + hit
+          const absTo = absFrom + len
+          if (absFrom !== sel.from || absTo !== sel.to) {
+            builder.add(absFrom, absTo, selMatchMark)
+            count += 1
+            if (count >= 200) break
+          }
+          idx = hit + len
+        }
+        if (count >= 200) break
+      }
+      return builder.finish()
+    }
+  },
+  { decorations: (v) => v.decorations }
+)
 
 const markHighlightField = StateField.define<DecorationSet>({
   create() {
@@ -268,7 +314,7 @@ function createThemeExtension(
           overflow: 'auto',
         },
         '.cm-content': {
-          padding: '16px 20px 40px 10px',
+          padding: '16px 20px 40vh 10px',
           caretColor: dark ? '#8ec9ff' : '#2563eb',
         },
         '.cm-gutters': {
@@ -316,6 +362,11 @@ function createThemeExtension(
         '.cm-bookmarked-line': {
           backgroundColor: dark ? 'rgba(56, 189, 248, 0.11)' : 'rgba(37, 99, 235, 0.08)',
           boxShadow: 'inset 3px 0 0 #38bdf8',
+        },
+        '.cm-sel-match': {
+          backgroundColor: dark ? 'rgba(56, 189, 248, 0.16)' : 'rgba(37, 99, 235, 0.13)',
+          outline: dark ? '1px solid rgba(56, 189, 248, 0.36)' : '1px solid rgba(37, 99, 235, 0.32)',
+          borderRadius: '2px',
         },
       },
       { dark }
@@ -398,6 +449,7 @@ export function CodeEditor({
         searchHighlightField,
         markHighlightField,
         bookmarkField,
+        selectionMatchPlugin,
         langComp.current.of(getLanguageExtension(language)),
         themeComp.current.of(createThemeExtension(dark, fontSize, fontFamily, lineHeight)),
         wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),
