@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { CodeEditor, type CursorInfo } from './components/CodeEditor'
 import { DiffView } from './components/DiffView'
+import { FileTree } from './components/FileTree'
 import { FindDialog, type FindTab, type SearchMode } from './components/FindDialog'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
 import { I18N, type Locale } from './lib/i18n'
@@ -29,7 +30,10 @@ import {
   openExternalUrl,
   openFileByPath,
   pickAndOpenFile,
+  listDirectoryTree,
   pickFolder,
+  revealInExplorer,
+  type TreeEntry,
   replaceInDirectory,
   searchInDirectory,
   reopenFileWithEncoding,
@@ -42,7 +46,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.2.0'
+const APP_VERSION = '0.3.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -282,6 +286,14 @@ function App() {
   const [tailing, setTailing] = useState(false)
   const [scrollToBottomSeq, setScrollToBottomSeq] = useState(0)
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null)
+  const [tabCtxMenu, setTabCtxMenu] = useState<{ x: number; y: number; tabId: string } | null>(null)
+  const [showTree, setShowTree] = useState(false)
+  const [workspaceDir, setWorkspaceDir] = useState(() => localStorage.getItem('editormm-workspace-dir') || '')
+  const [treeEntries, setTreeEntries] = useState<TreeEntry[]>([])
+  const [recentFiles, setRecentFiles] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('editormm-recent-files') || '[]') } catch { return [] }
+  })
+  const closedTabsRef = useRef<Tab[]>([])
   const [matchIdx, setMatchIdx] = useState(0)
   const [selectionRange, setSelectionRange] = useState<{ from: number; to: number } | null>(null)
   const [cursor, setCursor] = useState<CursorInfo>({ line: 1, col: 1, selected: 0, selectedText: '', selFrom: 0, selTo: 0 })
@@ -330,7 +342,7 @@ function App() {
   }, [current.dirty, current.name])
 
   useEffect(() => {
-    if (!openMenu && !showLangMenu && !showEncMenu && !ctxMenu) return
+    if (!openMenu && !showLangMenu && !showEncMenu && !ctxMenu && !tabCtxMenu) return
     const onDocClick = (e: MouseEvent) => {
       if (openMenu && menubarRef.current && !menubarRef.current.contains(e.target as Node)) {
         setOpenMenu(null)
@@ -344,10 +356,13 @@ function App() {
       if (ctxMenu && !(e.target as HTMLElement).closest('.ctx-menu')) {
         setCtxMenu(null)
       }
+      if (tabCtxMenu && !(e.target as HTMLElement).closest('.ctx-menu')) {
+        setTabCtxMenu(null)
+      }
     }
     document.addEventListener('mousedown', onDocClick)
     return () => document.removeEventListener('mousedown', onDocClick)
-  }, [ctxMenu, openMenu, showEncMenu, showLangMenu])
+  }, [ctxMenu, openMenu, showEncMenu, showLangMenu, tabCtxMenu])
 
   const updateTabById = useCallback((id: string, patch: Partial<Tab>) => {
     setTabs((prev) => prev.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)))
@@ -370,6 +385,10 @@ function App() {
       setOpenMenu(null)
       setPendingCloseId(null)
       setTabs((prev) => {
+        const closing = prev.find((tab) => tab.id === id)
+        if (closing && (closing.path || closing.content.length > 0)) {
+          closedTabsRef.current = [closing, ...closedTabsRef.current].slice(0, 15)
+        }
         const next = prev.filter((tab) => tab.id !== id)
         if (next.length === 0) {
           const fresh = makeEmptyTab(1, t.untitled)
@@ -412,6 +431,79 @@ function App() {
     })
   }, [])
 
+
+  const loadWorkspaceDir = useCallback(async (dir: string) => {
+    if (!dir) return
+    setWorkspaceDir(dir)
+    localStorage.setItem('editormm-workspace-dir', dir)
+    try {
+      const entries = await listDirectoryTree(dir, 4)
+      setTreeEntries(entries)
+    } catch {
+      setTreeEntries([])
+    }
+  }, [])
+
+  useEffect(() => {
+    if (showTree && workspaceDir && treeEntries.length === 0) {
+      void loadWorkspaceDir(workspaceDir)
+    }
+  }, [loadWorkspaceDir, showTree, treeEntries.length, workspaceDir])
+
+  const handleOpenWorkspaceFolder = useCallback(async () => {
+    setOpenMenu(null)
+    const dir = await pickFolder()
+    if (!dir) return
+    setShowTree(true)
+    await loadWorkspaceDir(dir)
+  }, [loadWorkspaceDir])
+
+  const reopenClosedTab = useCallback(() => {
+    setOpenMenu(null)
+    const last = closedTabsRef.current.shift()
+    if (!last) {
+      notify(t.noClosedTabs)
+      return
+    }
+    const restored = { ...last, id: crypto.randomUUID() }
+    setTabs((prev) => [...prev, restored])
+    setActive(restored.id)
+  }, [notify, t.noClosedTabs])
+
+  const closeOtherTabs = useCallback((keepId: string) => {
+    setTabCtxMenu(null)
+    setTabs((prev) => {
+      const keep = prev.find((tb) => tb.id === keepId)
+      if (!keep) return prev
+      for (const tb of prev) {
+        if (tb.id !== keepId && (tb.path || tb.content.length > 0)) {
+          closedTabsRef.current = [tb, ...closedTabsRef.current].slice(0, 15)
+        }
+      }
+      setActive(keep.id)
+      return [keep]
+    })
+  }, [])
+
+  const closeRightTabs = useCallback((pivotId: string) => {
+    setTabCtxMenu(null)
+    setTabs((prev) => {
+      const idx = prev.findIndex((tb) => tb.id === pivotId)
+      if (idx === -1) return prev
+      const removed = prev.slice(idx + 1)
+      for (const tb of removed) {
+        if (tb.path || tb.content.length > 0) {
+          closedTabsRef.current = [tb, ...closedTabsRef.current].slice(0, 15)
+        }
+      }
+      const next = prev.slice(0, idx + 1)
+      if (!next.some((tb) => tb.id === active)) {
+        setActive(next[next.length - 1].id)
+      }
+      return next
+    })
+  }, [active])
+
   const openOpenedFile = useCallback(
     (opened: { path: string; name: string; content: string; encoding: string; lineEnding: string; mtime?: number }) => {
       setTabs((prev) => {
@@ -443,6 +535,13 @@ function App() {
         setActive(id)
         return [...prev, newTab]
       })
+      if (opened.path) {
+        setRecentFiles((prev) => {
+          const next = [opened.path, ...prev.filter((p) => p !== opened.path)].slice(0, 10)
+          localStorage.setItem('editormm-recent-files', JSON.stringify(next))
+          return next
+        })
+      }
       notify(t.opened(opened.name))
     },
     [notify, t]
@@ -1314,7 +1413,13 @@ function App() {
       } else if (mod && k === 'o') {
         e.preventDefault()
         void handleOpenFile()
-      } else if (mod && (k === 'n' || k === 't')) {
+      } else if (mod && e.shiftKey && k === 't') {
+        e.preventDefault()
+        reopenClosedTab()
+      } else if (mod && k === 'b') {
+        e.preventDefault()
+        setShowTree((v) => !v)
+      } else if (mod && !e.shiftKey && (k === 'n' || k === 't')) {
         e.preventDefault()
         createTab()
       } else if (mod && (k === 'w' || e.key === 'F4')) {
@@ -1371,6 +1476,7 @@ function App() {
         if (showLangMenu) setShowLangMenu(false)
         if (showEncMenu) setShowEncMenu(false)
         if (ctxMenu) setCtxMenu(null)
+        if (tabCtxMenu) setTabCtxMenu(null)
         if (diffState) setDiffState(null)
       }
     }
@@ -1408,12 +1514,14 @@ function App() {
     mac,
     openMenu,
     pendingCloseId,
+    reopenClosedTab,
     requestCloseTab,
     showEncMenu,
     showFind,
     showGoto,
     showLangMenu,
     showUpdateModal,
+    tabCtxMenu,
     tabs,
     updating,
   ])
@@ -1486,6 +1594,15 @@ function App() {
               }}
               onDragEnd={() => setDragTabId(null)}
               onClick={() => setActive(tab.id)}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setTabCtxMenu({
+                  x: Math.min(e.clientX, window.innerWidth - 200),
+                  y: Math.min(e.clientY, window.innerHeight - 190),
+                  tabId: tab.id,
+                })
+              }}
               onMouseDown={(e) => {
                 if (e.button === 1) {
                   e.preventDefault()
@@ -1547,6 +1664,28 @@ function App() {
               <div className="menu-dropdown glass-float">
                 <button onClick={createTab}><span>{t.newTab}</span><kbd>{mac ? '⌘N' : 'Ctrl+N'}</kbd></button>
                 <button onClick={() => void handleOpenFile()}><span>{t.openFile}</span><kbd>{mac ? '⌘O' : 'Ctrl+O'}</kbd></button>
+                <button onClick={() => void handleOpenWorkspaceFolder()}><span>{t.openFolder}</span></button>
+                <button onClick={reopenClosedTab}><span>{t.reopenClosed}</span><kbd>{mac ? '⇧⌘T' : 'Ctrl+Shift+T'}</kbd></button>
+                {recentFiles.length > 0 && (
+                  <>
+                    <div className="pop-sep" />
+                    <div className="pop-heading">{t.recentFiles}</div>
+                    {recentFiles.slice(0, 6).map((rp) => (
+                      <button
+                        key={rp}
+                        title={rp}
+                        onClick={() => {
+                          setOpenMenu(null)
+                          void openFileByPath(rp)
+                            .then((opened) => openOpenedFile(opened))
+                            .catch(() => {})
+                        }}
+                      >
+                        <span className="recent-name">{rp.split(/[\\/]/).pop() || rp}</span>
+                      </button>
+                    ))}
+                  </>
+                )}
                 <div className="pop-sep" />
                 <button onClick={() => void handleSave()}><span>{t.save}</span><kbd>{mac ? '⌘S' : 'Ctrl+S'}</kbd></button>
                 <button onClick={() => void handleSaveAs()}><span>{t.saveAs}</span><kbd>{mac ? '⇧⌘S' : 'Ctrl+Shift+S'}</kbd></button>
@@ -1628,6 +1767,9 @@ function App() {
             </button>
             {openMenu === 'view' && (
               <div className="menu-dropdown glass-float">
+                <button onClick={() => { setShowTree((v) => !v); setOpenMenu(null) }}>
+                  <span>{t.toggleSidebar}</span><em>{showTree ? t.on : t.off}</em>
+                </button>
                 <button onClick={() => { setWordWrap((v) => !v); setOpenMenu(null) }}>
                   <span>{t.wordWrap}</span><em>{wordWrap ? t.on : t.off}</em>
                 </button>
@@ -1719,7 +1861,62 @@ function App() {
         </div>
       )}
 
+      {tabCtxMenu && (() => {
+        const targetTab = tabs.find((tb) => tb.id === tabCtxMenu.tabId)
+        if (!targetTab) return null
+        return (
+          <div className="ctx-menu glass-float" style={{ left: tabCtxMenu.x, top: tabCtxMenu.y }}>
+            <button onClick={() => { setTabCtxMenu(null); requestCloseTab(targetTab.id) }}>
+              <span>{t.close}</span><kbd>{mac ? '⌘W' : 'Ctrl+W'}</kbd>
+            </button>
+            <button onClick={() => closeOtherTabs(targetTab.id)}><span>{t.closeOthers}</span></button>
+            <button onClick={() => closeRightTabs(targetTab.id)}><span>{t.closeRight}</span></button>
+            <div className="pop-sep" />
+            <button onClick={reopenClosedTab}><span>{t.reopenClosed}</span><kbd>{mac ? '⇧⌘T' : 'Ctrl+Shift+T'}</kbd></button>
+            {targetTab.path && (
+              <>
+                <div className="pop-sep" />
+                <button
+                  onClick={async () => {
+                    setTabCtxMenu(null)
+                    await navigator.clipboard.writeText(targetTab.path!)
+                    notify(t.copiedPath)
+                  }}
+                >
+                  <span>{t.copyPath}</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setTabCtxMenu(null)
+                    void revealInExplorer(targetTab.path!)
+                  }}
+                >
+                  <span>{t.revealInFolder}</span>
+                </button>
+              </>
+            )}
+          </div>
+        )
+      })()}
+
       {/* Main Editor / Preview Stage */}
+      <div className="stage-wrap">
+        {showTree && (
+          <FileTree
+            rootPath={workspaceDir}
+            entries={treeEntries}
+            activePath={current.path}
+            locale={locale}
+            onOpenFile={(path) => {
+              void openFileByPath(path)
+                .then((opened) => openOpenedFile(opened))
+                .catch((err) => notify(t.openFailed(err instanceof Error ? err.message : String(err))))
+            }}
+            onPickFolder={() => void handleOpenWorkspaceFolder()}
+            onRefresh={() => void loadWorkspaceDir(workspaceDir)}
+            onClose={() => setShowTree(false)}
+          />
+        )}
       <main
         className="editor-stage"
         onContextMenu={(e) => {
@@ -1983,6 +2180,7 @@ function App() {
           </>
         )}
       </main>
+      </div>
 
       {searchResults && (
         <section className="results-dock">

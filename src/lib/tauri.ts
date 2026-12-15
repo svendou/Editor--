@@ -207,3 +207,20 @@ export async function replaceInDirectory(params: {
   if (!isTauri()) return { filesModified: 0, totalReplacements: 0 }
   return tauriInvoke<DirReplaceResult>('replace_in_directory', params)
 }
+
+export interface TreeEntry {
+  name: string
+  path: string
+  isDir: boolean
+  children: TreeEntry[]
+}
+
+export async function listDirectoryTree(dir: string, maxDepth = 4): Promise<TreeEntry[]> {
+  if (!isTauri()) return []
+  return tauriInvoke<TreeEntry[]>('list_directory_tree', { dir, maxDepth })
+}
+
+export async function revealInExplorer(path: string): Promise<void> {
+  if (!isTauri()) return
+  await tauriInvoke<void>('reveal_in_explorer', { path })
+}

@@ -440,6 +440,85 @@ fn collect_files_recursive(dir: &Path, include_subdirs: bool, filters: &[String]
     }
 }
 
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TreeEntry {
+    name: String,
+    path: String,
+    is_dir: bool,
+    children: Vec<TreeEntry>,
+}
+
+fn build_tree(dir: &Path, depth: usize, max_depth: usize, count: &mut usize) -> Vec<TreeEntry> {
+    if depth > max_depth || *count >= 1500 {
+        return Vec::new();
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut dirs = Vec::new();
+    let mut files = Vec::new();
+    for entry in rd.flatten() {
+        if *count >= 1500 {
+            break;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if matches!(
+            name.as_str(),
+            ".git" | "node_modules" | "target" | "dist" | "build" | ".venv" | "__pycache__" | ".DS_Store"
+        ) {
+            continue;
+        }
+        let path = entry.path();
+        *count += 1;
+        if path.is_dir() {
+            let children = build_tree(&path, depth + 1, max_depth, count);
+            dirs.push(TreeEntry {
+                name,
+                path: clean_os_path(&path),
+                is_dir: true,
+                children,
+            });
+        } else if path.is_file() {
+            files.push(TreeEntry {
+                name,
+                path: clean_os_path(&path),
+                is_dir: false,
+                children: Vec::new(),
+            });
+        }
+    }
+    dirs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    files.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    dirs.extend(files);
+    dirs
+}
+
+#[tauri::command]
+async fn list_directory_tree(dir: String, max_depth: Option<usize>) -> Result<Vec<TreeEntry>, String> {
+    let mut count = 0usize;
+    Ok(build_tree(Path::new(&dir), 0, max_depth.unwrap_or(4), &mut count))
+}
+
+#[tauri::command]
+async fn reveal_in_explorer(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").args(["-R", &path]).spawn();
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("explorer.exe")
+        .arg(format!("/select,{path}"))
+        .spawn();
+    #[cfg(target_os = "linux")]
+    let status = {
+        let target = p.parent().unwrap_or(p);
+        std::process::Command::new("xdg-open").arg(target).spawn()
+    };
+    let _ = p;
+    status.map(|_| ()).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -740,6 +819,8 @@ fn main() {
             window_minimize,
             window_toggle_maximize,
             window_close,
+            list_directory_tree,
+            reveal_in_explorer,
             pick_folder,
             search_in_directory,
             replace_in_directory,
