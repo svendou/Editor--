@@ -621,25 +621,6 @@ function App() {
     [current.id, notify, t.readOnlyOff, t.readOnlyOn, tabs]
   )
 
-  const openParentFolderInSidebar = useCallback(
-    async (filePath?: string) => {
-      setTabCtxMenu(null)
-      setOpenMenu(null)
-      const p = filePath ?? current.path
-      if (!p || !isTauri()) {
-        notify(t.noDiskFile)
-        return
-      }
-      const sep = p.includes('\\') ? '\\' : '/'
-      const idx = p.lastIndexOf(sep)
-      if (idx <= 0) return
-      const dir = p.slice(0, idx)
-      setShowTree(true)
-      await loadWorkspaceDir(dir)
-    },
-    [current.path, loadWorkspaceDir, notify, t.noDiskFile]
-  )
-
   const reorderTabs = useCallback((fromId: string, toId: string) => {
     if (fromId === toId) return
     setTabs((prev) => {
@@ -671,6 +652,25 @@ function App() {
       void loadWorkspaceDir(workspaceDir)
     }
   }, [loadWorkspaceDir, showTree, treeEntries.length, workspaceDir])
+
+  const openParentFolderInSidebar = useCallback(
+    async (filePath?: string) => {
+      setTabCtxMenu(null)
+      setOpenMenu(null)
+      const p = filePath ?? current.path
+      if (!p || !isTauri()) {
+        notify(t.noDiskFile)
+        return
+      }
+      const sep = p.includes('\\') ? '\\' : '/'
+      const idx = p.lastIndexOf(sep)
+      if (idx <= 0) return
+      const dir = p.slice(0, idx)
+      setShowTree(true)
+      await loadWorkspaceDir(dir)
+    },
+    [current.path, loadWorkspaceDir, notify, t.noDiskFile]
+  )
 
   const handleOpenWorkspaceFolder = useCallback(async () => {
     setOpenMenu(null)
