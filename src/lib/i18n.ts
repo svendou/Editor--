@@ -194,6 +194,8 @@ export const I18N = {
     statWords: '词数',
     statBytes: '体积 (UTF-8)',
     lineTools: '行过滤与批量变换…',
+    hexView: 'Hex 十六进制视图',
+    copiedHash: '已复制哈希值',
   },
   en: {
     untitled: 'Untitled',
@@ -382,5 +384,7 @@ export const I18N = {
     statWords: 'Words',
     statBytes: 'Size (UTF-8)',
     lineTools: 'Line Filter & Batch Transform…',
+    hexView: 'Hex Viewer',
+    copiedHash: 'Copied hash',
   },
 } as const

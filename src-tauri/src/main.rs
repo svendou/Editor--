@@ -519,6 +519,63 @@ async fn reveal_in_explorer(path: String) -> Result<(), String> {
     status.map(|_| ()).map_err(|e| e.to_string())
 }
 
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HexRow {
+    offset: String,
+    hex: String,
+    ascii: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HexDump {
+    rows: Vec<HexRow>,
+    total_bytes: u64,
+    shown_bytes: usize,
+    truncated: bool,
+}
+
+#[tauri::command]
+async fn read_file_hex(path: String, max_bytes: Option<usize>) -> Result<HexDump, String> {
+    use std::io::Read;
+    let p = Path::new(&path);
+    let total_bytes = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    let limit = max_bytes.unwrap_or(131_072);
+    let file = std::fs::File::open(p).map_err(|e| format!("Failed to open file: {e}"))?;
+    let mut buf = Vec::with_capacity(limit.min(total_bytes as usize));
+    file.take(limit as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("Failed to read bytes: {e}"))?;
+
+    let mut rows = Vec::with_capacity((buf.len() + 15) / 16);
+    for (idx, chunk) in buf.chunks(16).enumerate() {
+        let offset = format!("{:08X}", idx * 16);
+        let mut hex = String::with_capacity(49);
+        let mut ascii = String::with_capacity(16);
+        for (j, &b) in chunk.iter().enumerate() {
+            if j == 8 {
+                hex.push(' ');
+            }
+            hex.push_str(&format!("{:02X} ", b));
+            ascii.push(if (0x20..=0x7E).contains(&b) { b as char } else { '.' });
+        }
+        rows.push(HexRow {
+            offset,
+            hex: hex.trim_end().to_string(),
+            ascii,
+        });
+    }
+    let shown_bytes = buf.len();
+    Ok(HexDump {
+        rows,
+        total_bytes,
+        shown_bytes,
+        truncated: total_bytes > shown_bytes as u64,
+    })
+}
+
 #[tauri::command]
 async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -821,6 +878,7 @@ fn main() {
             window_close,
             list_directory_tree,
             reveal_in_explorer,
+            read_file_hex,
             pick_folder,
             search_in_directory,
             replace_in_directory,

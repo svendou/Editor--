@@ -2277,3 +2277,88 @@ button {
   gap: 6px;
   align-items: center;
 }
+
+/* Hex Viewer */
+.hex-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 0 32px;
+  font-family: var(--mono-font);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.hex-row {
+  display: grid;
+  grid-template-columns: 84px 1fr 165px;
+  gap: 16px;
+  padding: 0 16px;
+  white-space: pre;
+}
+
+.hex-row:hover:not(.hex-head) {
+  background: var(--bg-hover);
+}
+
+.hex-head {
+  position: sticky;
+  top: 0;
+  background: var(--bg-chrome);
+  border-bottom: 1px solid var(--border-hairline);
+  padding-top: 4px;
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.hex-off {
+  color: var(--accent);
+  user-select: none;
+}
+
+.hex-bytes {
+  color: var(--text-main);
+}
+
+.hex-ascii {
+  color: var(--text-muted);
+  border-left: 1px solid var(--border-hairline);
+  padding-left: 12px;
+}
+
+/* SHA-256 / SHA-1 rows in Stats Modal */
+.hash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.hash-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.08);
+  border: 1px solid var(--border-hairline);
+  text-align: left;
+}
+
+.hash-row:hover {
+  border-color: var(--accent);
+}
+
+.hash-row span {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.hash-row code {
+  font-family: var(--mono-font);
+  font-size: 10.5px;
+  color: var(--text-main);
+  word-break: break-all;
+}

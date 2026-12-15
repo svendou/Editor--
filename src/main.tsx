@@ -18,6 +18,7 @@ import { LineToolsModal } from './components/LineToolsModal'
 import { QuickOpenModal, type QuickItem } from './components/QuickOpenModal'
 import { SettingsModal, type ThemeId } from './components/SettingsModal'
 import { FindDialog, type FindTab, type SearchMode } from './components/FindDialog'
+import { HexView } from './components/HexView'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
 import { extractSymbols } from './lib/extractSymbols'
 import { I18N, type Locale } from './lib/i18n'
@@ -257,6 +258,8 @@ function App() {
   const [showSettings, setShowSettings] = useState(false)
   const [showStats, setShowStats] = useState(false)
   const [showLineTools, setShowLineTools] = useState(false)
+  const [showHex, setShowHex] = useState(false)
+  const [docHashes, setDocHashes] = useState<{ sha256: string; sha1: string } | null>(null)
   const [wordWrap, setWordWrap] = useState(() => localStorage.getItem('editormm-wrap') === 'true')
   const [tabSize, setTabSize] = useState<number>(() => {
     const n = Number(localStorage.getItem('editormm-tab-size'))
@@ -1796,6 +1799,7 @@ function App() {
         if (showStats) setShowStats(false)
         if (showLineTools) setShowLineTools(false)
         if (diffState) setDiffState(null)
+        if (showHex) setShowHex(false)
       }
     }
 
@@ -1844,6 +1848,7 @@ function App() {
     quickMode,
     showPalette,
     showSettings,
+    showHex,
     showLineTools,
     showStats,
     showUpdateModal,
@@ -1919,6 +1924,30 @@ function App() {
     return []
   }, [currentSymbols, locale, openOpenedFile, quickMode, tabs, treeEntries, workspaceDir])
 
+  useEffect(() => {
+    if (!showStats) {
+      setDocHashes(null)
+      return
+    }
+    let alive = true
+    const bytes = new TextEncoder().encode(current.content)
+    const toHex = (buf: ArrayBuffer) =>
+      Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+    void Promise.all([
+      crypto.subtle.digest('SHA-256', bytes),
+      crypto.subtle.digest('SHA-1', bytes),
+    ])
+      .then(([h256, h1]) => {
+        if (alive) setDocHashes({ sha256: toHex(h256), sha1: toHex(h1) })
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [current.content, showStats])
+
   const docStats = useMemo(() => {
     if (!showStats) return null
     const text = current.content
@@ -1985,6 +2014,7 @@ function App() {
       { id: 'split', category: t.menuView, label: t.splitEditor, shortcut: mac ? '⌘\\' : 'Ctrl+\\', run: toggleSplitEditor },
       { id: 'difftab', category: t.menuView, label: t.diffWithNextTab, run: handleDiffWithOtherTab },
       { id: 'diffdisk', category: t.menuView, label: t.diffWithDisk, run: () => void handleDiffWithDisk() },
+      { id: 'hex', category: t.menuView, label: t.hexView, run: () => setShowHex((v) => !v) },
       { id: 'tail', category: t.menuView, label: t.tailMode, run: () => setTailing((v) => !v) },
       { id: 'update', category: t.menuHelp, label: t.checkUpdates, run: () => void handleCheckUpdates() },
     ],
@@ -2298,6 +2328,9 @@ function App() {
                 </button>
                 <button onClick={handleDiffWithOtherTab}><span>{t.diffWithNextTab}</span></button>
                 <button onClick={() => void handleDiffWithDisk()}><span>{t.diffWithDisk}</span></button>
+                <button onClick={() => { setShowHex((v) => !v); setOpenMenu(null) }}>
+                  <span>{t.hexView}</span><em>{showHex ? t.on : t.off}</em>
+                </button>
                 <button onClick={() => { setTailing((v) => !v); setOpenMenu(null) }}>
                   <span>{t.tailMode}</span><em>{tailing ? t.on : t.off}</em>
                 </button>
@@ -2513,6 +2546,32 @@ function App() {
                 <div><span>{t.statBytes}</span><b>{docStats.sizeLabel}</b></div>
                 <div><span>{t.encodingTitle}</span><b>{current.encoding} · {current.lineEnding}</b></div>
               </div>
+              {docHashes && (
+                <div className="hash-list">
+                  <button
+                    className="hash-row"
+                    title={docHashes.sha256}
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(docHashes.sha256)
+                      notify(t.copiedHash)
+                    }}
+                  >
+                    <span>SHA-256</span>
+                    <code>{docHashes.sha256}</code>
+                  </button>
+                  <button
+                    className="hash-row"
+                    title={docHashes.sha1}
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(docHashes.sha1)
+                      notify(t.copiedHash)
+                    }}
+                  >
+                    <span>SHA-1</span>
+                    <code>{docHashes.sha1}</code>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -2746,7 +2805,15 @@ function App() {
           </div>
         )}
 
-        {diffState ? (
+        {showHex ? (
+          <HexView
+            title={current.name}
+            path={current.path}
+            content={current.content}
+            locale={locale}
+            onClose={() => setShowHex(false)}
+          />
+        ) : diffState ? (
           <DiffView
             leftTitle={diffState.leftTitle}
             rightTitle={diffState.rightTitle}

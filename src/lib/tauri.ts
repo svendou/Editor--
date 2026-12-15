@@ -224,3 +224,20 @@ export async function revealInExplorer(path: string): Promise<void> {
   if (!isTauri()) return
   await tauriInvoke<void>('reveal_in_explorer', { path })
 }
+
+export interface HexRow {
+  offset: string
+  hex: string
+  ascii: string
+}
+
+export interface HexDump {
+  rows: HexRow[]
+  totalBytes: number
+  shownBytes: number
+  truncated: boolean
+}
+
+export async function readFileHex(path: string, maxBytes = 131072): Promise<HexDump> {
+  return tauriInvoke<HexDump>('read_file_hex', { path, maxBytes })
+}
