@@ -1,7 +1,15 @@
 import { useEffect, useRef } from 'react'
 import { basicSetup } from 'codemirror'
-import { EditorView, keymap, type Command } from '@codemirror/view'
-import { Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state'
+import { Decoration, type DecorationSet, EditorView, keymap, type Command } from '@codemirror/view'
+import {
+  Compartment,
+  EditorSelection,
+  EditorState,
+  RangeSetBuilder,
+  StateEffect,
+  StateField,
+  type Extension,
+} from '@codemirror/state'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { copyLineDown, deleteLine, indentWithTab, moveLineDown, moveLineUp, toggleComment } from '@codemirror/commands'
 import { tags } from '@lezer/highlight'
@@ -11,6 +19,12 @@ export interface CursorInfo {
   line: number
   col: number
   selected: number
+  selectedText: string
+}
+
+export interface SearchHighlightPayload {
+  matches: Array<{ from: number; to: number }>
+  activeIdx: number
 }
 
 interface CodeEditorProps {
@@ -22,9 +36,45 @@ interface CodeEditorProps {
   fontSize: number
   gotoLine: { line: number; seq: number } | null
   selectionRange: { from: number; to: number } | null
+  searchHighlights: SearchHighlightPayload | null
   onChange: (value: string) => void
   onCursorChange: (info: CursorInfo) => void
 }
+
+const setSearchHighlights = StateEffect.define<SearchHighlightPayload>()
+
+const searchHighlightField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none
+  },
+  update(deco, tr) {
+    for (const e of tr.effects) {
+      if (e.is(setSearchHighlights)) {
+        const builder = new RangeSetBuilder<Decoration>()
+        const { matches, activeIdx } = e.value
+        const maxLen = tr.state.doc.length
+        for (let i = 0; i < matches.length; i++) {
+          const m = matches[i]
+          if (m.from >= 0 && m.to > m.from && m.to <= maxLen) {
+            builder.add(
+              m.from,
+              m.to,
+              Decoration.mark({
+                class: i === activeIdx ? 'cm-search-match-active' : 'cm-search-match',
+              })
+            )
+          }
+        }
+        return builder.finish()
+      }
+    }
+    if (tr.docChanged) {
+      return deco.map(tr.changes)
+    }
+    return deco
+  },
+  provide: (f) => EditorView.decorations.from(f),
+})
 
 const darkHighlight = HighlightStyle.define([
   { tag: [tags.keyword, tags.controlKeyword, tags.moduleKeyword], color: '#9ecbff' },
@@ -55,7 +105,6 @@ const lightHighlight = HighlightStyle.define([
   { tag: [tags.meta], color: '#7c3aed', fontWeight: '600' },
   { tag: [tags.special(tags.variableName)], color: '#d97706' },
 ])
-
 
 const transformSelectionCase = (toUpper: boolean): Command => (view) => {
   const changes = view.state.changeByRange((range) => {
@@ -148,6 +197,15 @@ function createThemeExtension(dark: boolean, fontSize: number): Extension {
           borderRadius: '4px',
           padding: '0 6px',
         },
+        '.cm-search-match': {
+          backgroundColor: dark ? 'rgba(250, 204, 21, 0.24)' : 'rgba(250, 204, 21, 0.42)',
+          borderRadius: '2px',
+        },
+        '.cm-search-match-active': {
+          backgroundColor: dark ? 'rgba(56, 189, 248, 0.36)' : 'rgba(37, 99, 235, 0.28)',
+          outline: dark ? '1px solid rgba(56, 189, 248, 0.9)' : '1px solid rgba(37, 99, 235, 0.85)',
+          borderRadius: '2px',
+        },
       },
       { dark }
     ),
@@ -164,6 +222,7 @@ export function CodeEditor({
   fontSize,
   gotoLine,
   selectionRange,
+  searchHighlights,
   onChange,
   onCursorChange,
 }: CodeEditorProps) {
@@ -190,10 +249,14 @@ export function CodeEditor({
       if (update.selectionSet || update.docChanged) {
         const sel = update.state.selection.main
         const line = update.state.doc.lineAt(sel.head)
+        const selected = Math.abs(sel.to - sel.from)
+        const rawSel =
+          selected > 0 && selected <= 200 ? update.state.sliceDoc(sel.from, sel.to) : ''
         onCursorRef.current({
           line: line.number,
           col: sel.head - line.from + 1,
-          selected: Math.abs(sel.to - sel.from),
+          selected,
+          selectedText: rawSel.includes('\n') ? '' : rawSel,
         })
       }
     })
@@ -203,6 +266,7 @@ export function CodeEditor({
       extensions: [
         basicSetup,
         notepadPPKeymap,
+        searchHighlightField,
         langComp.current.of(getLanguageExtension(language)),
         themeComp.current.of(createThemeExtension(dark, fontSize)),
         wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),
@@ -217,7 +281,6 @@ export function CodeEditor({
       view.destroy()
       viewRef.current = null
     }
-    // Mount once per editor host
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -232,7 +295,7 @@ export function CodeEditor({
         selection: { anchor: 0 },
       })
       const line = view.state.doc.lineAt(0)
-      onCursorRef.current({ line: line.number, col: 1, selected: 0 })
+      onCursorRef.current({ line: line.number, col: 1, selected: 0, selectedText: '' })
       return
     }
     if (currentDoc !== value) {
@@ -260,6 +323,24 @@ export function CodeEditor({
 
   useEffect(() => {
     const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: wrapComp.current.reconfigure(wordWrap ? EditorView.lineWrapping : []),
+    })
+  }, [wordWrap])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: setSearchHighlights.of(
+        searchHighlights ?? { matches: [], activeIdx: -1 }
+      ),
+    })
+  }, [searchHighlights, tabId])
+
+  useEffect(() => {
+    const view = viewRef.current
     if (!view || !gotoLine) return
     const clamped = Math.max(1, Math.min(gotoLine.line, view.state.doc.lines))
     const lineObj = view.state.doc.line(clamped)
@@ -269,14 +350,6 @@ export function CodeEditor({
     })
     view.focus()
   }, [gotoLine])
-
-  useEffect(() => {
-    const view = viewRef.current
-    if (!view) return
-    view.dispatch({
-      effects: wrapComp.current.reconfigure(wordWrap ? EditorView.lineWrapping : []),
-    })
-  }, [wordWrap])
 
   useEffect(() => {
     const view = viewRef.current

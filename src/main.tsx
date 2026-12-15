@@ -4,7 +4,9 @@ import {
   ArrowUpCircle,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
+  ListFilter,
   Minus,
   Plus,
   Search,
@@ -38,7 +40,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.1.27'
+const APP_VERSION = '0.1.28'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -89,30 +91,93 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+function unescapeExtended(text: string): string {
+  return text.replace(/\\([nrt\\])/g, (_m, ch: string) => {
+    if (ch === 'n') return '\n'
+    if (ch === 'r') return '\r'
+    if (ch === 't') return '\t'
+    return '\\'
+  })
+}
+
+function buildSearchRegex(
+  query: string,
+  matchCase: boolean,
+  wholeWord: boolean,
+  useRegex: boolean,
+  useExtended: boolean
+): RegExp | null {
+  if (!query) return null
+  try {
+    const flags = matchCase ? 'g' : 'gi'
+    let pattern = useRegex
+      ? query
+      : escapeRegExp(useExtended ? unescapeExtended(query) : query)
+    if (wholeWord) {
+      pattern = `\\b(?:${pattern})\\b`
+    }
+    return new RegExp(pattern, flags)
+  } catch {
+    return null
+  }
+}
+
+interface MatchItem {
+  from: number
+  to: number
+  line: number
+  lineText: string
+}
+
 function findMatches(
   content: string,
   query: string,
   matchCase: boolean,
-  useRegex: boolean
-): Array<{ from: number; to: number }> {
-  if (!query) return []
-  try {
-    const flags = matchCase ? 'g' : 'gi'
-    const regex = new RegExp(useRegex ? query : escapeRegExp(query), flags)
-    const results: Array<{ from: number; to: number }> = []
-    let match: RegExpExecArray | null
-    while ((match = regex.exec(content)) !== null) {
-      if (match[0].length === 0) {
-        regex.lastIndex += 1
-        continue
+  wholeWord: boolean,
+  useRegex: boolean,
+  useExtended: boolean
+): MatchItem[] {
+  const regex = buildSearchRegex(query, matchCase, wholeWord, useRegex, useExtended)
+  if (!regex) return []
+  const results: MatchItem[] = []
+  let lineStarts: number[] | null = null
+  const getLineInfo = (offset: number) => {
+    if (!lineStarts) {
+      lineStarts = [0]
+      for (let i = 0; i < content.length; i++) {
+        if (content.charCodeAt(i) === 10) lineStarts.push(i + 1)
       }
-      results.push({ from: match.index, to: match.index + match[0].length })
-      if (results.length >= 5000) break
     }
-    return results
-  } catch {
-    return []
+    let lo = 0
+    let hi = lineStarts.length - 1
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1
+      if (lineStarts[mid] <= offset) lo = mid + 1
+      else hi = mid - 1
+    }
+    const lineIdx = Math.max(0, hi)
+    const start = lineStarts[lineIdx]
+    const nextStart = lineIdx + 1 < lineStarts.length ? lineStarts[lineIdx + 1] - 1 : content.length
+    const lineText = content.slice(start, nextStart).replace(/\r$/, '').trim().slice(0, 120)
+    return { line: lineIdx + 1, lineText }
   }
+
+  let match: RegExpExecArray | null
+  while ((match = regex.exec(content)) !== null) {
+    if (match[0].length === 0) {
+      regex.lastIndex += 1
+      continue
+    }
+    const info = getLineInfo(match.index)
+    results.push({
+      from: match.index,
+      to: match.index + match[0].length,
+      line: info.line,
+      lineText: info.lineText,
+    })
+    if (results.length >= 5000) break
+  }
+  return results
 }
 
 function App() {
@@ -169,10 +234,15 @@ function App() {
   const [findText, setFindText] = useState('')
   const [replaceText, setReplaceText] = useState('')
   const [matchCase, setMatchCase] = useState(false)
+  const [wholeWord, setWholeWord] = useState(false)
   const [useRegex, setUseRegex] = useState(false)
+  const [useExtended, setUseExtended] = useState(false)
+  const [showReplaceRow, setShowReplaceRow] = useState(false)
+  const [showFindResults, setShowFindResults] = useState(false)
+  const [findScope, setFindScope] = useState<'current' | 'all'>('current')
   const [matchIdx, setMatchIdx] = useState(0)
   const [selectionRange, setSelectionRange] = useState<{ from: number; to: number } | null>(null)
-  const [cursor, setCursor] = useState<CursorInfo>({ line: 1, col: 1, selected: 0 })
+  const [cursor, setCursor] = useState<CursorInfo>({ line: 1, col: 1, selected: 0, selectedText: '' })
   const [toast, setToast] = useState('')
   const findInputRef = useRef<HTMLInputElement>(null)
   const replaceInputRef = useRef<HTMLInputElement>(null)
@@ -674,13 +744,38 @@ function App() {
   )
 
   const matches = useMemo(
-    () => findMatches(current.content, findText, matchCase, useRegex),
-    [current.content, findText, matchCase, useRegex]
+    () => findMatches(current.content, findText, matchCase, wholeWord, useRegex, useExtended),
+    [current.content, findText, matchCase, wholeWord, useRegex, useExtended]
+  )
+
+  const allTabsMatches = useMemo(() => {
+    if (!showFind || !showFindResults || !findText) return []
+    const scopeTabs = findScope === 'all' ? tabs : [current]
+    const list: Array<{ tabId: string; tabName: string; item: MatchItem; idxInTab: number }> = []
+    for (const tb of scopeTabs) {
+      const mList =
+        tb.id === current.id
+          ? matches
+          : findMatches(tb.content, findText, matchCase, wholeWord, useRegex, useExtended)
+      for (let i = 0; i < mList.length; i++) {
+        list.push({ tabId: tb.id, tabName: tb.name, item: mList[i], idxInTab: i })
+        if (list.length >= 500) return list
+      }
+    }
+    return list
+  }, [current, findScope, findText, matchCase, matches, showFind, showFindResults, tabs, useExtended, useRegex, wholeWord])
+
+  const searchHighlights = useMemo(
+    () =>
+      showFind && findText && matches.length > 0
+        ? { matches, activeIdx: matchIdx % matches.length }
+        : null,
+    [findText, matchIdx, matches, showFind]
   )
 
   useEffect(() => {
     setMatchIdx(0)
-  }, [findText, matchCase, useRegex, current.id])
+  }, [findText, matchCase, wholeWord, useRegex, useExtended, current.id])
 
   const jumpToMatch = useCallback(
     (direction: 1 | -1) => {
@@ -695,24 +790,25 @@ function App() {
   const replaceCurrent = useCallback(() => {
     if (matches.length === 0) return
     const target = matches[matchIdx % matches.length]
+    const rep = useExtended ? unescapeExtended(replaceText) : replaceText
     const nextContent =
-      current.content.slice(0, target.from) + replaceText + current.content.slice(target.to)
+      current.content.slice(0, target.from) + rep + current.content.slice(target.to)
     updateCurrent({ content: nextContent, dirty: true })
     notify(t.replacedOne)
-  }, [current.content, matchIdx, matches, notify, replaceText, t, updateCurrent])
+  }, [current.content, matchIdx, matches, notify, replaceText, t, updateCurrent, useExtended])
 
   const replaceAll = useCallback(() => {
     if (!findText || matches.length === 0) return
-    try {
-      const flags = matchCase ? 'g' : 'gi'
-      const regex = new RegExp(useRegex ? findText : escapeRegExp(findText), flags)
-      const nextContent = current.content.replace(regex, replaceText)
-      updateCurrent({ content: nextContent, dirty: true })
-      notify(t.replacedMany(matches.length))
-    } catch {
+    const regex = buildSearchRegex(findText, matchCase, wholeWord, useRegex, useExtended)
+    if (!regex) {
       notify(t.invalidRegex)
+      return
     }
-  }, [current.content, findText, matchCase, matches.length, notify, replaceText, t, updateCurrent, useRegex])
+    const rep = useExtended ? unescapeExtended(replaceText) : replaceText
+    const nextContent = current.content.replace(regex, rep)
+    updateCurrent({ content: nextContent, dirty: true })
+    notify(t.replacedMany(matches.length))
+  }, [current.content, findText, matchCase, matches.length, notify, replaceText, t, updateCurrent, useExtended, useRegex, wholeWord])
 
   const toggleLineEnding = useCallback(() => {
     const nextEnding: 'LF' | 'CRLF' = current.lineEnding === 'LF' ? 'CRLF' : 'LF'
@@ -825,12 +921,25 @@ function App() {
         setMdMode((m) => (m === 'edit' ? 'split' : m === 'split' ? 'preview' : 'edit'))
       } else if (mod && k === 'f') {
         e.preventDefault()
+        if (cursor.selectedText) setFindText(cursor.selectedText)
         setShowFind(true)
-        setTimeout(() => findInputRef.current?.focus(), 0)
+        setTimeout(() => {
+          findInputRef.current?.focus()
+          findInputRef.current?.select()
+        }, 0)
       } else if (mod && k === 'h') {
         e.preventDefault()
+        if (cursor.selectedText) setFindText(cursor.selectedText)
         setShowFind(true)
-        setTimeout(() => replaceInputRef.current?.focus(), 0)
+        setShowReplaceRow(true)
+        setTimeout(() => {
+          if (cursor.selectedText || findText) {
+            replaceInputRef.current?.focus()
+            replaceInputRef.current?.select()
+          } else {
+            findInputRef.current?.focus()
+          }
+        }, 0)
       } else if (e.key === 'Escape') {
         if (showFind) setShowFind(false)
         if (showGoto) setShowGoto(false)
@@ -862,6 +971,8 @@ function App() {
     createTab,
     current.id,
     cursor.line,
+    cursor.selectedText,
+    findText,
     handleOpenFile,
     handleSave,
     handleSaveAs,
@@ -1165,6 +1276,13 @@ function App() {
         {showFind && (
           <div className="find-float glass-float">
             <div className="find-row">
+              <button
+                className="mini-btn"
+                title={t.toggleReplace}
+                onClick={() => setShowReplaceRow((v) => !v)}
+              >
+                {showReplaceRow ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              </button>
               <input
                 ref={findInputRef}
                 placeholder={t.findPlaceholder}
@@ -1182,9 +1300,29 @@ function App() {
                 Aa
               </button>
               <button
+                className={'mini-toggle ' + (wholeWord ? 'on' : '')}
+                title={t.wholeWord}
+                onClick={() => setWholeWord((v) => !v)}
+              >
+                W
+              </button>
+              <button
+                className={'mini-toggle ' + (useExtended ? 'on' : '')}
+                title={t.extendedEscape}
+                onClick={() => {
+                  setUseExtended((v) => !v)
+                  if (!useExtended) setUseRegex(false)
+                }}
+              >
+                \n
+              </button>
+              <button
                 className={'mini-toggle ' + (useRegex ? 'on' : '')}
                 title={t.regex}
-                onClick={() => setUseRegex((v) => !v)}
+                onClick={() => {
+                  setUseRegex((v) => !v)
+                  if (!useRegex) setUseExtended(false)
+                }}
               >
                 .*
               </button>
@@ -1197,24 +1335,79 @@ function App() {
               <button className="mini-btn" title={t.next} onClick={() => jumpToMatch(1)}>
                 <ChevronDown size={14} />
               </button>
+              <button
+                className={'mini-btn ' + (showFindResults ? 'on' : '')}
+                title={t.findAllHere}
+                onClick={() => setShowFindResults((v) => !v)}
+              >
+                <ListFilter size={13} />
+              </button>
               <button className="mini-btn" title={`${t.close} (Esc)`} onClick={() => setShowFind(false)}>
                 <X size={14} />
               </button>
             </div>
-            <div className="find-row">
-              <input
-                ref={replaceInputRef}
-                placeholder={t.replacePlaceholder}
-                value={replaceText}
-                onChange={(e) => setReplaceText(e.target.value)}
-              />
-              <button className="mini-action" onClick={replaceCurrent}>
-                {t.replace}
-              </button>
-              <button className="mini-action" onClick={replaceAll}>
-                {t.replaceAll}
-              </button>
-            </div>
+
+            {showReplaceRow && (
+              <div className="find-row replace-row">
+                <input
+                  ref={replaceInputRef}
+                  placeholder={t.replacePlaceholder}
+                  value={replaceText}
+                  onChange={(e) => setReplaceText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') replaceCurrent()
+                  }}
+                />
+                <button className="mini-action" onClick={replaceCurrent}>
+                  {t.replace}
+                </button>
+                <button className="mini-action" onClick={replaceAll}>
+                  {t.replaceAll}
+                </button>
+              </div>
+            )}
+
+            {showFindResults && findText && (
+              <div className="find-results">
+                <div className="find-results-head">
+                  <span>{allTabsMatches.length ? t.matchesFound(allTabsMatches.length) : t.noMatches}</span>
+                  <div className="scope-switch">
+                    <button
+                      className={findScope === 'current' ? 'active' : ''}
+                      onClick={() => setFindScope('current')}
+                    >
+                      {t.scopeCurrent}
+                    </button>
+                    <button
+                      className={findScope === 'all' ? 'active' : ''}
+                      onClick={() => setFindScope('all')}
+                    >
+                      {t.scopeAllTabs}
+                    </button>
+                  </div>
+                </div>
+                <div className="find-results-list">
+                  {allTabsMatches.map((entry, i) => (
+                    <button
+                      key={`${entry.tabId}-${entry.item.from}-${i}`}
+                      className="find-result-item"
+                      onClick={() => {
+                        if (entry.tabId !== current.id) setActive(entry.tabId)
+                        setMatchIdx(entry.idxInTab)
+                        setTimeout(() => {
+                          setSelectionRange({ from: entry.item.from, to: entry.item.to })
+                        }, 0)
+                      }}
+                    >
+                      <span className="res-loc">
+                        {findScope === 'all' ? `${entry.tabName}:${entry.item.line}` : `L${entry.item.line}`}
+                      </span>
+                      <span className="res-text">{entry.item.lineText}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1338,6 +1531,7 @@ function App() {
             fontSize={fontSize}
             gotoLine={gotoLine}
             selectionRange={selectionRange}
+            searchHighlights={searchHighlights}
             onChange={handleEditorChange}
             onCursorChange={setCursor}
           />
