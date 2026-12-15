@@ -2732,3 +2732,253 @@ button {
 .hex-filter-input:focus {
   border-color: var(--accent);
 }
+
+
+/* === Liquid Glass 2.0 Design System Polish (v1.1.0) === */
+
+/* 1. Unified Semantic Tokens across all 4 Liquid Glass themes */
+.app {
+  --text-primary: var(--text-main);
+  --text-secondary: var(--text-muted);
+  --glass-pill: rgba(255, 255, 255, 0.06);
+  --accent-soft: rgba(56, 189, 248, 0.16);
+  --accent-glow: rgba(56, 189, 248, 0.34);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0) 48%);
+  --ambient-top: radial-gradient(60% 180% at 18% 0%, rgba(56, 189, 248, 0.12), transparent 62%),
+                 radial-gradient(50% 180% at 85% 0%, rgba(99, 102, 241, 0.10), transparent 64%);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.app:not(.dark) {
+  --glass-pill: rgba(15, 23, 42, 0.045);
+  --accent-soft: rgba(37, 99, 235, 0.12);
+  --accent-glow: rgba(37, 99, 235, 0.28);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0) 52%);
+  --ambient-top: radial-gradient(55% 180% at 20% 0%, rgba(59, 130, 246, 0.10), transparent 62%),
+                 radial-gradient(45% 180% at 82% 0%, rgba(14, 165, 233, 0.08), transparent 64%);
+}
+
+.app.theme-nord {
+  --glass-pill: rgba(216, 222, 233, 0.07);
+  --accent-soft: rgba(136, 192, 208, 0.18);
+  --accent-glow: rgba(136, 192, 208, 0.34);
+  --ambient-top: radial-gradient(60% 180% at 22% 0%, rgba(136, 192, 208, 0.13), transparent 62%),
+                 radial-gradient(50% 180% at 80% 0%, rgba(129, 161, 193, 0.11), transparent 64%);
+}
+
+.app.theme-paper {
+  --glass-pill: rgba(92, 68, 42, 0.06);
+  --accent-soft: rgba(194, 109, 39, 0.14);
+  --accent-glow: rgba(194, 109, 39, 0.28);
+  --ambient-top: radial-gradient(58% 180% at 24% 0%, rgba(217, 119, 6, 0.09), transparent 64%),
+                 radial-gradient(48% 180% at 82% 0%, rgba(180, 83, 9, 0.06), transparent 64%);
+}
+
+/* 2. Luminous Top Chrome & Menu Bar with Liquid Glass Ambient Refraction */
+.tabstrip {
+  background-color: var(--bg-chrome);
+  background-image: var(--ambient-top), var(--glass-sheen);
+  box-shadow: inset 0 1px 0 var(--border-specular);
+}
+
+.menubar {
+  background-color: var(--bg-chrome);
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+}
+
+.menu-trigger {
+  border-radius: 6px;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+/* 3. Elevated Liquid Glass Tabs & Luminous Unsaved Indicator */
+.tab {
+  position: relative;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, transform 120ms ease;
+}
+
+.tab:active {
+  transform: scale(0.985);
+}
+
+.tab.active {
+  background-image: var(--glass-sheen);
+  border-color: var(--border-specular);
+  box-shadow:
+    inset 0 1px 0 var(--border-specular),
+    0 2px 8px rgba(0, 0, 0, 0.16);
+}
+
+.app:not(.dark) .tab.active {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.tab.active::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0.85;
+}
+
+.dirty-dot {
+  box-shadow: 0 0 7px var(--accent-glow);
+}
+
+/* 4. Specular Floating Glass Surfaces & Smooth Micro-Entrance */
+@keyframes glassPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.glass-float {
+  background-image: var(--glass-sheen);
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.34),
+    0 2px 8px rgba(0, 0, 0, 0.18),
+    inset 0 1px 0 var(--border-specular);
+  animation: glassPopIn 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.app:not(.dark) .glass-float {
+  box-shadow:
+    0 16px 38px rgba(15, 23, 42, 0.13),
+    0 2px 6px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+}
+
+.modal-backdrop {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* 5. Status Bar Crisp Tabular Numerals & Glass Frosted Polish */
+.statusbar {
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 0 var(--border-hairline);
+}
+
+.status-btn {
+  border-radius: 5px;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+/* 6. Tactile Interactive Buttons & Accessible Focus Rings */
+.mini-action,
+.welcome-btns button,
+.icon-btn {
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform 120ms ease, box-shadow 140ms ease;
+}
+
+.mini-action:active,
+.welcome-btns button:active,
+.icon-btn:active {
+  transform: scale(0.96);
+}
+
+.welcome-card {
+  background-image: var(--ambient-top), var(--glass-sheen);
+  border-color: var(--border-specular);
+  border-radius: 18px;
+}
+
+.welcome-btns button {
+  background: var(--glass-pill);
+  border: 1px solid var(--border-hairline);
+  border-radius: 9px;
+}
+
+.welcome-btns button:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+/* 7. macOS-Style Ultra-Thin Overlay Scrollbars */
+.cm-scroller::-webkit-scrollbar,
+.md-preview::-webkit-scrollbar,
+.file-tree::-webkit-scrollbar,
+.diff-body::-webkit-scrollbar,
+.hex-body::-webkit-scrollbar,
+.results-dock-list::-webkit-scrollbar,
+.palette-list::-webkit-scrollbar,
+.lang-popover::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.cm-scroller::-webkit-scrollbar-track,
+.md-preview::-webkit-scrollbar-track,
+.file-tree::-webkit-scrollbar-track,
+.diff-body::-webkit-scrollbar-track,
+.hex-body::-webkit-scrollbar-track,
+.results-dock-list::-webkit-scrollbar-track,
+.palette-list::-webkit-scrollbar-track,
+.lang-popover::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cm-scroller::-webkit-scrollbar-thumb,
+.md-preview::-webkit-scrollbar-thumb,
+.file-tree::-webkit-scrollbar-thumb,
+.diff-body::-webkit-scrollbar-thumb,
+.hex-body::-webkit-scrollbar-thumb,
+.results-dock-list::-webkit-scrollbar-thumb,
+.palette-list::-webkit-scrollbar-thumb,
+.lang-popover::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.cm-scroller::-webkit-scrollbar-thumb:hover,
+.md-preview::-webkit-scrollbar-thumb:hover,
+.file-tree::-webkit-scrollbar-thumb:hover,
+.diff-body::-webkit-scrollbar-thumb:hover,
+.hex-body::-webkit-scrollbar-thumb:hover,
+.results-dock-list::-webkit-scrollbar-thumb:hover,
+.palette-list::-webkit-scrollbar-thumb:hover,
+.lang-popover::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.48);
+  border: 1px solid transparent;
+  background-clip: padding-box;
+}
+
+/* 8. Respect Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  .glass-float {
+    animation: none !important;
+  }
+  .tab,
+  .mini-action,
+  .welcome-btns button,
+  .icon-btn {
+    transition: none !important;
+  }
+}
