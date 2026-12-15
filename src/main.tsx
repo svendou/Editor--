@@ -76,7 +76,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '1.1.1'
+const APP_VERSION = '1.1.2'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -2224,9 +2224,10 @@ function App() {
       Array.from(new Uint8Array(buf))
         .map((b) => b.toString(16).padStart(2, '0'))
         .join('')
+    const rawBuf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
     void Promise.all([
-      crypto.subtle.digest('SHA-256', bytes),
-      crypto.subtle.digest('SHA-1', bytes),
+      crypto.subtle.digest('SHA-256', rawBuf),
+      crypto.subtle.digest('SHA-1', rawBuf),
     ])
       .then(([h256, h1]) => {
         if (alive) setDocHashes({ sha256: toHex(h256), sha1: toHex(h1) })
