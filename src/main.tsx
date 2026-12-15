@@ -1410,8 +1410,9 @@ function App() {
     else if (current.language === 'Python') runTool('formatPyDict')
     else if (current.language === 'SQL') runTool('formatSql')
     else if (current.language === 'XML' || current.language === 'HTML') runTool('formatXml')
+    else if (current.language === 'Markdown') runDevTool('mdalign')
     else notify(t.formatUnsupported)
-  }, [current.language, notify, runTool, t.formatUnsupported])
+  }, [current.language, notify, runDevTool, runTool, t.formatUnsupported])
 
   const matches = useMemo(
     () => findMatches(current.content, findText, matchCase, wholeWord, searchMode, dotAll, selRangeLimit),
