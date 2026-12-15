@@ -1,0 +1,144 @@
+import { X } from 'lucide-react'
+import type { Locale } from '../lib/i18n'
+
+export type ThemeId = 'obsidian' | 'nord' | 'paper' | 'crystal'
+
+interface SettingsModalProps {
+  open: boolean
+  locale: Locale
+  theme: ThemeId
+  fontSize: number
+  tabSize: number
+  useTabs: boolean
+  wordWrap: boolean
+  showWhitespace: boolean
+  autoSave: boolean
+  onThemeChange: (t: ThemeId) => void
+  onLocaleChange: (l: Locale) => void
+  onFontSizeChange: (s: number) => void
+  onIndentChange: (tabSize: number, useTabs: boolean) => void
+  onWordWrapChange: (v: boolean) => void
+  onShowWhitespaceChange: (v: boolean) => void
+  onAutoSaveChange: (v: boolean) => void
+  onClose: () => void
+}
+
+const THEMES: Array<{ id: ThemeId; zh: string; en: string; bg: string; bar: string; accent: string }> = [
+  { id: 'obsidian', zh: '深海黑曜石', en: 'Obsidian', bg: '#14171d', bar: '#1c212b', accent: '#38bdf8' },
+  { id: 'nord', zh: '午夜极光', en: 'Nord Frost', bg: '#1e2430', bar: '#272f3f', accent: '#88c0d0' },
+  { id: 'paper', zh: '暖纸护眼', en: 'Warm Paper', bg: '#faf6ee', bar: '#f0e9dc', accent: '#c26d27' },
+  { id: 'crystal', zh: '极简纯白', en: 'Crystal Light', bg: '#ffffff', bar: '#f1f5f9', accent: '#2563eb' },
+]
+
+export function SettingsModal(props: SettingsModalProps) {
+  if (!props.open) return null
+  const zh = props.locale === 'zh'
+
+  return (
+    <div className="modal-backdrop" onMouseDown={props.onClose}>
+      <div className="modal-card settings-modal glass-float" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="settings-head">
+          <div className="modal-title">{zh ? '偏好设置' : 'Preferences'}</div>
+          <button className="mini-btn" onClick={props.onClose}>
+            <X size={14} />
+          </button>
+        </div>
+
+        <div className="settings-section">
+          <div className="settings-label">{zh ? '外观主题（液态玻璃）' : 'Liquid Glass Theme'}</div>
+          <div className="theme-grid">
+            {THEMES.map((item) => (
+              <button
+                key={item.id}
+                className={'theme-swatch ' + (props.theme === item.id ? 'active' : '')}
+                onClick={() => props.onThemeChange(item.id)}
+              >
+                <div className="swatch-preview" style={{ background: item.bg }}>
+                  <div className="swatch-bar" style={{ background: item.bar }}>
+                    <span style={{ background: item.accent }} />
+                  </div>
+                </div>
+                <span>{zh ? item.zh : item.en}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="settings-row">
+          <span>{zh ? '界面语言' : 'Interface Language'}</span>
+          <div className="seg-pill">
+            <button className={props.locale === 'zh' ? 'active' : ''} onClick={() => props.onLocaleChange('zh')}>
+              简体中文
+            </button>
+            <button className={props.locale === 'en' ? 'active' : ''} onClick={() => props.onLocaleChange('en')}>
+              English
+            </button>
+          </div>
+        </div>
+
+        <div className="settings-row">
+          <span>{zh ? `字体大小 (${props.fontSize}px)` : `Font Size (${props.fontSize}px)`}</span>
+          <input
+            type="range"
+            min={10}
+            max={26}
+            step={0.5}
+            value={props.fontSize}
+            onChange={(e) => props.onFontSizeChange(Number(e.target.value))}
+          />
+        </div>
+
+        <div className="settings-row">
+          <span>{zh ? '缩进方式' : 'Indentation'}</span>
+          <div className="seg-pill">
+            <button
+              className={!props.useTabs && props.tabSize === 2 ? 'active' : ''}
+              onClick={() => props.onIndentChange(2, false)}
+            >
+              {zh ? '2 空格' : '2 Spaces'}
+            </button>
+            <button
+              className={!props.useTabs && props.tabSize === 4 ? 'active' : ''}
+              onClick={() => props.onIndentChange(4, false)}
+            >
+              {zh ? '4 空格' : '4 Spaces'}
+            </button>
+            <button
+              className={props.useTabs ? 'active' : ''}
+              onClick={() => props.onIndentChange(4, true)}
+            >
+              Tab
+            </button>
+          </div>
+        </div>
+
+        <div className="settings-toggles">
+          <label className="npp-check">
+            <input
+              type="checkbox"
+              checked={props.autoSave}
+              onChange={(e) => props.onAutoSaveChange(e.target.checked)}
+            />
+            <span>{zh ? '自动保存（停止输入 1.5 秒后自动落盘）' : 'Auto-Save (1.5s after typing stops)'}</span>
+          </label>
+          <label className="npp-check">
+            <input
+              type="checkbox"
+              checked={props.wordWrap}
+              onChange={(e) => props.onWordWrapChange(e.target.checked)}
+            />
+            <span>{zh ? '自动换行 (Alt+Z)' : 'Word Wrap (Alt+Z)'}</span>
+          </label>
+          <label className="npp-check">
+            <input
+              type="checkbox"
+              checked={props.showWhitespace}
+              onChange={(e) => props.onShowWhitespaceChange(e.target.checked)}
+            />
+            <span>{zh ? '显示空白字符（空格点与制表符箭头）' : 'Show Whitespace Markers'}</span>
+          </label>
+        </div>
+      </div>
+    </div>
+  )
+}

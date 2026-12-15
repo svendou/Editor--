@@ -14,8 +14,11 @@ import { CodeEditor, type CursorInfo } from './components/CodeEditor'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
 import { DiffView } from './components/DiffView'
 import { FileTree } from './components/FileTree'
+import { QuickOpenModal, type QuickItem } from './components/QuickOpenModal'
+import { SettingsModal, type ThemeId } from './components/SettingsModal'
 import { FindDialog, type FindTab, type SearchMode } from './components/FindDialog'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
+import { extractSymbols } from './lib/extractSymbols'
 import { I18N, type Locale } from './lib/i18n'
 import {
   base64DecodeUtf8,
@@ -56,7 +59,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '0.3.4'
+const APP_VERSION = '1.0.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -237,7 +240,20 @@ function App() {
     return [makeEmptyTab(1, I18N.zh.untitled)]
   })
   const [active, setActive] = useState<string>(() => tabs[0]?.id ?? '')
-  const [dark, setDark] = useState(() => localStorage.getItem('editormm-theme') !== 'light')
+  const [theme, setTheme] = useState<ThemeId>(() => {
+    const saved = localStorage.getItem('editormm-theme')
+    if (saved === 'obsidian' || saved === 'nord' || saved === 'paper' || saved === 'crystal') return saved
+    return saved === 'light' ? 'crystal' : 'obsidian'
+  })
+  const dark = theme === 'obsidian' || theme === 'nord'
+  const [autoSave, setAutoSave] = useState(() => localStorage.getItem('editormm-autosave') === 'true')
+  const [treeWidth, setTreeWidth] = useState<number>(() => {
+    const w = Number(localStorage.getItem('editormm-tree-width'))
+    return w >= 160 && w <= 420 ? w : 228
+  })
+  const [quickMode, setQuickMode] = useState<'files' | 'symbols' | null>(null)
+  const [showSettings, setShowSettings] = useState(false)
+  const [showStats, setShowStats] = useState(false)
   const [wordWrap, setWordWrap] = useState(() => localStorage.getItem('editormm-wrap') === 'true')
   const [tabSize, setTabSize] = useState<number>(() => {
     const n = Number(localStorage.getItem('editormm-tab-size'))
@@ -349,8 +365,16 @@ function App() {
   }, [fontSize])
 
   useEffect(() => {
-    localStorage.setItem('editormm-theme', dark ? 'dark' : 'light')
-  }, [dark])
+    localStorage.setItem('editormm-theme', theme)
+  }, [theme])
+
+  useEffect(() => {
+    localStorage.setItem('editormm-autosave', String(autoSave))
+  }, [autoSave])
+
+  useEffect(() => {
+    localStorage.setItem('editormm-tree-width', String(treeWidth))
+  }, [treeWidth])
 
   useEffect(() => {
     localStorage.setItem('editormm-wrap', String(wordWrap))
@@ -366,11 +390,17 @@ function App() {
   }, [tabSize, useTabs])
 
   useEffect(() => {
-    try {
-      localStorage.setItem(SESSION_KEY, JSON.stringify(tabs))
-    } catch {
-      // Ignore storage quota errors
-    }
+    const timer = window.setTimeout(() => {
+      try {
+        const lightweight = tabs.map((tb) =>
+          tb.path && tb.content.length > 1_000_000 ? { ...tb, content: '' } : tb
+        )
+        localStorage.setItem(SESSION_KEY, JSON.stringify(lightweight))
+      } catch {
+        // Ignore storage quota errors
+      }
+    }, 800)
+    return () => window.clearTimeout(timer)
   }, [tabs])
 
   useEffect(() => {
@@ -617,6 +647,16 @@ function App() {
       delete window.__UPDATE_PROGRESS__
     }
   }, [])
+
+  // Auto-Save (1.5s after typing stops on disk-backed tabs)
+  useEffect(() => {
+    if (!autoSave || !isTauri() || !current.dirty || !current.path) return
+    const snap = current
+    const timer = window.setTimeout(() => {
+      void saveTabById(snap)
+    }, 1500)
+    return () => window.clearTimeout(timer)
+  }, [autoSave, current, saveTabById])
 
   // Live Tail (tail -f): auto reload & scroll to bottom every 1.2s when enabled
   useEffect(() => {
@@ -1453,16 +1493,21 @@ function App() {
     if (max > 0) el.scrollTop = ratio * max
   }, [])
 
+  const detectTimerRef = useRef<number | null>(null)
   const handleEditorChange = useCallback(
     (nextContent: string) => {
-      if (current.languageManual) {
-        updateCurrent({ content: nextContent, dirty: true })
-      } else {
-        const detected = detectLanguage(current.name, nextContent)
-        updateCurrent({ content: nextContent, dirty: true, language: detected })
+      updateCurrent({ content: nextContent, dirty: true })
+      if (!current.languageManual && !current.largeFile) {
+        if (detectTimerRef.current) window.clearTimeout(detectTimerRef.current)
+        const tabIdSnap = current.id
+        const tabNameSnap = current.name
+        detectTimerRef.current = window.setTimeout(() => {
+          const detected = detectLanguage(tabNameSnap, nextContent)
+          updateTabById(tabIdSnap, { language: detected })
+        }, 150)
       }
     },
-    [current.languageManual, current.name, updateCurrent]
+    [current.id, current.languageManual, current.largeFile, current.name, updateCurrent, updateTabById]
   )
 
   const submitGotoLine = useCallback(() => {
@@ -1566,6 +1611,15 @@ function App() {
       } else if (mod && (k === 'w' || e.key === 'F4')) {
         e.preventDefault()
         requestCloseTab(current.id)
+      } else if (mod && !e.shiftKey && k === 'p') {
+        e.preventDefault()
+        setQuickMode('files')
+      } else if (mod && !e.shiftKey && k === 'r') {
+        e.preventDefault()
+        setQuickMode('symbols')
+      } else if (mod && e.key === ',') {
+        e.preventDefault()
+        setShowSettings((v) => !v)
       } else if (mod && k === 'g') {
         e.preventDefault()
         setShowGoto(true)
@@ -1620,6 +1674,9 @@ function App() {
         if (tabCtxMenu) setTabCtxMenu(null)
         if (showIndentMenu) setShowIndentMenu(false)
         if (showPalette) setShowPalette(false)
+        if (quickMode) setQuickMode(null)
+        if (showSettings) setShowSettings(false)
+        if (showStats) setShowStats(false)
         if (diffState) setDiffState(null)
       }
     }
@@ -1666,7 +1723,10 @@ function App() {
     showGoto,
     showIndentMenu,
     showLangMenu,
+    quickMode,
     showPalette,
+    showSettings,
+    showStats,
     showUpdateModal,
     tabCtxMenu,
     tabs,
@@ -1683,9 +1743,81 @@ function App() {
   )
   const displayLang = (lang: string) => (lang === 'Plain Text' ? t.plainText : lang)
 
+  const quickItems: QuickItem[] = useMemo(() => {
+    if (quickMode === 'symbols') {
+      return extractSymbols(current.content, current.language).map((sym, idx) => ({
+        id: `sym-${sym.line}-${idx}`,
+        title: sym.name,
+        subtitle: `L${sym.line}`,
+        badge: sym.kind,
+        run: () => setGotoLine({ line: sym.line, seq: Date.now() }),
+      }))
+    }
+    if (quickMode === 'files') {
+      const items: QuickItem[] = []
+      const seen = new Set<string>()
+      for (const tb of tabs) {
+        const key = tb.path || tb.id
+        seen.add(key)
+        items.push({
+          id: `open-${tb.id}`,
+          title: tb.name,
+          subtitle: tb.path || '',
+          badge: locale === 'zh' ? '已打开' : 'Open',
+          run: () => setActive(tb.id),
+        })
+      }
+      const walk = (list: TreeEntry[]) => {
+        for (const e of list) {
+          if (e.isDir) {
+            walk(e.children)
+          } else if (!seen.has(e.path)) {
+            seen.add(e.path)
+            const rel = workspaceDir && e.path.startsWith(workspaceDir)
+              ? e.path.slice(workspaceDir.length).replace(/^[\\/]/, '')
+              : e.path
+            items.push({
+              id: `file-${e.path}`,
+              title: e.name,
+              subtitle: rel,
+              run: () => {
+                void openFileByPath(e.path)
+                  .then((opened) => openOpenedFile(opened))
+                  .catch(() => {})
+              },
+            })
+          }
+        }
+      }
+      walk(treeEntries)
+      return items
+    }
+    return []
+  }, [current.content, current.language, locale, openOpenedFile, quickMode, tabs, treeEntries, workspaceDir])
+
+  const docStats = useMemo(() => {
+    if (!showStats) return null
+    const text = current.content
+    const chars = text.length
+    const noSpace = text.replace(/\s/g, '').length
+    const words = (text.trim().match(/\S+/g) || []).length
+    const bytes = new TextEncoder().encode(text).length
+    const sizeLabel =
+      bytes >= 1048576
+        ? `${(bytes / 1048576).toFixed(2)} MB`
+        : bytes >= 1024
+          ? `${(bytes / 1024).toFixed(1)} KB`
+          : `${bytes} B`
+    return { lines: lineCount, chars, noSpace, words, sizeLabel }
+  }, [current.content, lineCount, showStats])
+
   const paletteCommands: PaletteCommand[] = useMemo(
     () => [
       { id: 'new', category: t.menuFile, label: t.newTab, shortcut: mac ? '⌘N' : 'Ctrl+N', run: createTab },
+      { id: 'quickopen', category: t.menuFile, label: t.quickOpen, shortcut: mac ? '⌘P' : 'Ctrl+P', run: () => setQuickMode('files') },
+      { id: 'gotosym', category: t.menuEdit, label: t.gotoSymbol, shortcut: mac ? '⌘R' : 'Ctrl+R', run: () => setQuickMode('symbols') },
+      { id: 'prefs', category: t.menuView, label: t.preferences, shortcut: mac ? '⌘,' : 'Ctrl+,', run: () => setShowSettings(true) },
+      { id: 'autosave', category: t.menuFile, label: t.autoSave, run: () => setAutoSave((v) => !v) },
       { id: 'open', category: t.menuFile, label: t.openFile, shortcut: mac ? '⌘O' : 'Ctrl+O', run: () => void handleOpenFile() },
       { id: 'folder', category: t.menuFile, label: t.openFolder, run: () => void handleOpenWorkspaceFolder() },
       { id: 'save', category: t.menuFile, label: t.save, shortcut: mac ? '⌘S' : 'Ctrl+S', run: () => void handleSave() },
@@ -1721,7 +1853,7 @@ function App() {
       { id: 'tree', category: t.menuView, label: t.toggleSidebar, shortcut: mac ? '⌘B' : 'Ctrl+B', run: () => setShowTree((v) => !v) },
       { id: 'wrap', category: t.menuView, label: t.wordWrap, shortcut: mac ? '⌥Z' : 'Alt+Z', run: () => setWordWrap((v) => !v) },
       { id: 'ws', category: t.menuView, label: t.showWhitespace, run: () => setShowWhitespace((v) => !v) },
-      { id: 'theme', category: t.menuView, label: t.appearance, run: () => setDark((v) => !v) },
+      { id: 'theme', category: t.menuView, label: t.appearance, run: () => setTheme((cur) => (cur === 'obsidian' ? 'nord' : cur === 'nord' ? 'paper' : cur === 'paper' ? 'crystal' : 'obsidian')) },
       { id: 'lang', category: t.menuView, label: t.uiLang, run: () => setLocale((l) => (l === 'zh' ? 'en' : 'zh')) },
       { id: 'split', category: t.menuView, label: t.splitEditor, shortcut: mac ? '⌘\\' : 'Ctrl+\\', run: toggleSplitEditor },
       { id: 'difftab', category: t.menuView, label: t.diffWithNextTab, run: handleDiffWithOtherTab },
@@ -1757,7 +1889,7 @@ function App() {
   )
 
   return (
-    <div className={dark ? 'app dark' : 'app'}>
+    <div className={`app theme-${theme} ${dark ? 'dark' : ''}`}>
       {/* Row 1: Unified borderless Tab Bar & OS-native Window Controls */}
       <header
         className="tabstrip"
@@ -1883,6 +2015,7 @@ function App() {
             {openMenu === 'file' && (
               <div className="menu-dropdown glass-float">
                 <button onClick={createTab}><span>{t.newTab}</span><kbd>{mac ? '⌘N' : 'Ctrl+N'}</kbd></button>
+                <button onClick={() => { setOpenMenu(null); setQuickMode('files') }}><span>{t.quickOpen}</span><kbd>{mac ? '⌘P' : 'Ctrl+P'}</kbd></button>
                 <button onClick={() => void handleOpenFile()}><span>{t.openFile}</span><kbd>{mac ? '⌘O' : 'Ctrl+O'}</kbd></button>
                 <button onClick={() => void handleOpenWorkspaceFolder()}><span>{t.openFolder}</span></button>
                 <button onClick={reopenClosedTab}><span>{t.reopenClosed}</span><kbd>{mac ? '⇧⌘T' : 'Ctrl+Shift+T'}</kbd></button>
@@ -1909,6 +2042,7 @@ function App() {
                 <div className="pop-sep" />
                 <button onClick={() => void handleSave()}><span>{t.save}</span><kbd>{mac ? '⌘S' : 'Ctrl+S'}</kbd></button>
                 <button onClick={() => void handleSaveAll()}><span>{t.saveAll}</span><kbd>{mac ? '⌥⌘S' : 'Ctrl+Alt+S'}</kbd></button>
+                <button onClick={() => { setAutoSave((v) => !v); setOpenMenu(null) }}><span>{t.autoSave}</span><em>{autoSave ? t.on : t.off}</em></button>
                 <button onClick={() => void handleSaveAs()}><span>{t.saveAs}</span><kbd>{mac ? '⇧⌘S' : 'Ctrl+Shift+S'}</kbd></button>
                 {isMarkdown && (
                   <button onClick={() => void handleExportHtml()}><span>{t.exportHtml}</span></button>
@@ -1947,6 +2081,9 @@ function App() {
                   }}
                 >
                   <span>{t.gotoLine}</span><kbd>{mac ? '⌘G' : 'Ctrl+G'}</kbd>
+                </button>
+                <button onClick={() => { setOpenMenu(null); setQuickMode('symbols') }}>
+                  <span>{t.gotoSymbol}</span><kbd>{mac ? '⌘R' : 'Ctrl+R'}</kbd>
                 </button>
                 <div className="pop-sep" />
                 <button onClick={() => runTool('formatJson')}><span>{t.formatJson}</span></button>
@@ -1996,6 +2133,9 @@ function App() {
             </button>
             {openMenu === 'view' && (
               <div className="menu-dropdown glass-float">
+                <button onClick={() => { setOpenMenu(null); setShowSettings(true) }}>
+                  <span>{t.preferences}</span><kbd>{mac ? '⌘,' : 'Ctrl+,'}</kbd>
+                </button>
                 <button onClick={() => { setOpenMenu(null); setShowPalette(true) }}>
                   <span>{t.commandPalette}</span><kbd>{mac ? '⇧⌘P' : 'Ctrl+Shift+P'}</kbd>
                 </button>
@@ -2009,7 +2149,7 @@ function App() {
                 <button onClick={() => { setWordWrap((v) => !v); setOpenMenu(null) }}>
                   <span>{t.wordWrap}</span><em>{wordWrap ? t.on : t.off}</em>
                 </button>
-                <button onClick={() => { setDark((v) => !v); setOpenMenu(null) }}>
+                <button onClick={() => { setTheme((cur) => (cur === 'obsidian' ? 'nord' : cur === 'nord' ? 'paper' : cur === 'paper' ? 'crystal' : 'obsidian')); setOpenMenu(null) }}>
                   <span>{t.appearance}</span><em>{dark ? t.dark : t.light}</em>
                 </button>
                 <button onClick={() => { setLocale((l) => (l === 'zh' ? 'en' : 'zh')); setOpenMenu(null) }}>
@@ -2141,6 +2281,8 @@ function App() {
       {/* Main Editor / Preview Stage */}
       <div className="stage-wrap">
         {showTree && (
+          <>
+          <div className="tree-shell" style={{ width: treeWidth }}>
           <FileTree
             rootPath={workspaceDir}
             entries={treeEntries}
@@ -2155,6 +2297,25 @@ function App() {
             onRefresh={() => void loadWorkspaceDir(workspaceDir)}
             onClose={() => setShowTree(false)}
           />
+          </div>
+          <div
+            className="tree-splitter"
+            onMouseDown={(e) => {
+              e.preventDefault()
+              const startX = e.clientX
+              const startW = treeWidth
+              const onMove = (ev: MouseEvent) => {
+                setTreeWidth(Math.max(160, Math.min(420, startW + (ev.clientX - startX))))
+              }
+              const onUp = () => {
+                window.removeEventListener('mousemove', onMove)
+                window.removeEventListener('mouseup', onUp)
+              }
+              window.addEventListener('mousemove', onMove)
+              window.addEventListener('mouseup', onUp)
+            }}
+          />
+          </>
         )}
       <main
         className="editor-stage"
@@ -2166,6 +2327,60 @@ function App() {
           setCtxMenu({ x: Math.max(8, x), y: Math.max(8, y) })
         }}
       >
+        <QuickOpenModal
+          open={quickMode !== null}
+          mode={quickMode ?? 'files'}
+          items={quickItems}
+          locale={locale}
+          onClose={() => setQuickMode(null)}
+        />
+
+        <SettingsModal
+          open={showSettings}
+          locale={locale}
+          theme={theme}
+          fontSize={fontSize}
+          tabSize={tabSize}
+          useTabs={useTabs}
+          wordWrap={wordWrap}
+          showWhitespace={showWhitespace}
+          autoSave={autoSave}
+          onThemeChange={setTheme}
+          onLocaleChange={setLocale}
+          onFontSizeChange={setFontSize}
+          onIndentChange={(sz, tabsMode) => { setTabSize(sz); setUseTabs(tabsMode) }}
+          onWordWrapChange={setWordWrap}
+          onShowWhitespaceChange={setShowWhitespace}
+          onAutoSaveChange={setAutoSave}
+          onClose={() => setShowSettings(false)}
+        />
+
+        {showStats && docStats && (
+          <div className="modal-backdrop" onMouseDown={() => setShowStats(false)}>
+            <div className="modal-card stats-modal glass-float" onMouseDown={(e) => e.stopPropagation()}>
+              <div className="settings-head">
+                <div className="modal-title">{t.docStats}</div>
+                <button className="mini-btn" onClick={() => setShowStats(false)}><X size={14} /></button>
+              </div>
+              <div className="stats-grid">
+                <div><span>{t.statLines}</span><b>{docStats.lines}</b></div>
+                <div><span>{t.statWords}</span><b>{docStats.words}</b></div>
+                <div><span>{t.statChars}</span><b>{docStats.chars}</b></div>
+                <div><span>{t.statNoSpace}</span><b>{docStats.noSpace}</b></div>
+                <div><span>{t.statBytes}</span><b>{docStats.sizeLabel}</b></div>
+                <div><span>{t.encodingTitle}</span><b>{current.encoding} · {current.lineEnding}</b></div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {toast && (
+          <div className="glass-toast glass-float">
+            <span className="toast-dot" />
+            <span>{toast}</span>
+          </div>
+        )}
+
         <CommandPalette
           open={showPalette}
           commands={paletteCommands}
@@ -2568,7 +2783,7 @@ function App() {
           >
             {t.lnCol(cursor.line, cursor.col, cursor.selected)}
           </button>
-          <span>{t.lines(lineCount)} · {t.chars(current.content.length)}</span>
+          <button className="status-btn" title={t.docStats} onClick={() => setShowStats(true)}>{t.lines(lineCount)} · {t.chars(current.content.length)}</button>
           <div className="lang-wrap" ref={langMenuRef}>
             <button
               className="status-btn lang-trigger"
