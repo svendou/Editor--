@@ -34,6 +34,9 @@ import {
   csvToMarkdownTable,
   convertTimestampOrDate,
   decodeJwtToken,
+  extractUniqueEmails,
+  extractUniqueIps,
+  extractUniqueUrls,
   jsonStringEscape,
   jsonStringUnescape,
   linesToCommaList,
@@ -1183,7 +1186,7 @@ function App() {
   }, [current.content, notify, t.insertedToc, updateCurrent])
 
   const runDevTool = useCallback(
-    (kind: 'b64e' | 'b64d' | 'urle' | 'urld' | 'ts' | 'csv' | 'sql' | 'ue' | 'ud' | 'jesc' | 'junesc' | 'jwt' | 'case' | 'ansi' | 'csvmd' | 'mdalign' | 'jsonsort' | 'freq') => {
+    (kind: 'b64e' | 'b64d' | 'urle' | 'urld' | 'ts' | 'csv' | 'sql' | 'ue' | 'ud' | 'jesc' | 'junesc' | 'jwt' | 'case' | 'ansi' | 'csvmd' | 'mdalign' | 'jsonsort' | 'freq' | 'urls' | 'ips' | 'emails') => {
       setOpenMenu(null)
       const hasSel = cursor.selTo > cursor.selFrom
       const target = hasSel ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content
@@ -1206,6 +1209,9 @@ function App() {
         mdalign: t.alignMdTable,
         jsonsort: t.sortJsonKeys,
         freq: t.countFreq,
+        urls: t.extractUrls,
+        ips: t.extractIps,
+        emails: t.extractEmails,
       }
       try {
         let out = target
@@ -1227,6 +1233,9 @@ function App() {
         else if (kind === 'mdalign') out = alignMarkdownTable(target)
         else if (kind === 'jsonsort') out = sortJsonKeys(target)
         else if (kind === 'freq') out = countLineFrequencies(target)
+        else if (kind === 'urls') out = extractUniqueUrls(target)
+        else if (kind === 'ips') out = extractUniqueIps(target)
+        else if (kind === 'emails') out = extractUniqueEmails(target)
 
         const nextContent = hasSel
           ? current.content.slice(0, cursor.selFrom) + out + current.content.slice(cursor.selTo)
@@ -1314,7 +1323,7 @@ function App() {
   )
 
   const handleQuickLineOp = useCallback(
-    (op: 'sortNum' | 'reverse' | 'numberLines') => {
+    (op: 'sortNum' | 'sortLen' | 'reverse' | 'numberLines') => {
       const eol = current.lineEnding === 'CRLF' ? '\r\n' : '\n'
       const lines = current.content.split(/\r\n|\r|\n/)
       let nextLines = lines
@@ -1327,6 +1336,8 @@ function App() {
           if (Number.isNaN(nb)) return -1
           return na - nb
         })
+      } else if (op === 'sortLen') {
+        nextLines = [...lines].sort((a, b) => a.length - b.length || a.localeCompare(b))
       } else if (op === 'reverse') {
         nextLines = [...lines].reverse()
       } else {
@@ -2400,6 +2411,9 @@ function App() {
       { id: 'mdalign', category: t.menuEdit, label: t.alignMdTable, run: () => runDevTool('mdalign') },
       { id: 'jsonsort', category: t.menuEdit, label: t.sortJsonKeys, run: () => runDevTool('jsonsort') },
       { id: 'freq', category: t.menuEdit, label: t.countFreq, run: () => runDevTool('freq') },
+      { id: 'urls', category: t.menuEdit, label: t.extractUrls, run: () => runDevTool('urls') },
+      { id: 'ips', category: t.menuEdit, label: t.extractIps, run: () => runDevTool('ips') },
+      { id: 'emails', category: t.menuEdit, label: t.extractEmails, run: () => runDevTool('emails') },
       { id: 'newclip', category: t.menuFile, label: t.newTabFromClipboard, run: () => void createTabFromClipboard() },
       { id: 't2s', category: t.menuEdit, label: t.tabsToSpaces, run: convertTabsToSpaces },
       { id: 's2t', category: t.menuEdit, label: t.spacesToTabs, run: convertSpacesToTabs },
@@ -3374,6 +3388,7 @@ function App() {
               </div>
               <div className="welcome-btns">
                 <button onClick={() => void handleOpenFile()}>{t.openFile}</button>
+                <button onClick={() => void createTabFromClipboard()}>{t.newTabFromClipboard}</button>
                 <button onClick={() => void handleOpenWorkspaceFolder()}>{t.openFolder}</button>
                 <button onClick={() => setShowPalette(true)}>{t.commandPalette}</button>
                 <button onClick={() => setShowShortcuts(true)}>{t.shortcutsHelp}</button>

@@ -280,3 +280,25 @@ export function countLineFrequencies(text: string): string {
   const pad = String(entries[0]?.[1] ?? 1).length
   return entries.map(([line, count]) => `${String(count).padStart(pad, ' ')} × ${line}`).join('\n')
 }
+
+
+export function extractUniqueUrls(text: string): string {
+  const matches = text.match(/https?:\/\/[^\s"'<>()\[\]{}]+/gi) || []
+  const unique = Array.from(new Set(matches.map((u) => u.replace(/[.,;:!?]+$/, ''))))
+  if (unique.length === 0) throw new Error('No URLs found')
+  return unique.join('\n')
+}
+
+export function extractUniqueIps(text: string): string {
+  const matches = text.match(/\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b/g) || []
+  const unique = Array.from(new Set(matches))
+  if (unique.length === 0) throw new Error('No IPs found')
+  return unique.join('\n')
+}
+
+export function extractUniqueEmails(text: string): string {
+  const matches = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []
+  const unique = Array.from(new Set(matches))
+  if (unique.length === 0) throw new Error('No emails found')
+  return unique.join('\n')
+}

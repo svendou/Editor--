@@ -8,7 +8,7 @@ interface LineToolsModalProps {
   onFilterLines: (mode: 'keep' | 'remove', pattern: string, matchCase: boolean, useRegex: boolean) => void
   onExtractMatches: (pattern: string, matchCase: boolean, useRegex: boolean) => void
   onWrapLines: (prefix: string, suffix: string) => void
-  onQuickLineOp: (op: 'sortNum' | 'reverse' | 'numberLines') => void
+  onQuickLineOp: (op: 'sortNum' | 'sortLen' | 'reverse' | 'numberLines') => void
 }
 
 export function LineToolsModal(props: LineToolsModalProps) {
@@ -115,6 +115,9 @@ export function LineToolsModal(props: LineToolsModalProps) {
           <div className="lt-btn-row">
             <button type="button" className="lg-act-btn" onClick={() => props.onQuickLineOp('sortNum')}>
               {zh ? '按数值排序' : 'Sort Numerically'}
+            </button>
+            <button type="button" className="lg-act-btn" onClick={() => props.onQuickLineOp('sortLen')}>
+              {zh ? '按长度排序' : 'Sort by Length'}
             </button>
             <button type="button" className="lg-act-btn" onClick={() => props.onQuickLineOp('reverse')}>
               {zh ? '反转行顺序' : 'Reverse Lines'}
