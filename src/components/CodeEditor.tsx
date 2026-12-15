@@ -412,6 +412,7 @@ export function CodeEditor({
   onScrollRatioRef.current = onScrollRatio
   const activeTabRef = useRef(tabId)
   const syncingRef = useRef(false)
+  const tabViewStateRef = useRef<Map<string, { anchor: number; head: number; scrollTop: number; scrollLeft: number }>>(new Map())
 
   onChangeRef.current = onChange
   onCursorRef.current = onCursorChange
@@ -488,22 +489,54 @@ export function CodeEditor({
     const currentDoc = view.state.doc.toString()
     const normalizedValue = value.replace(/\r\n?/g, '\n')
     if (activeTabRef.current !== tabId) {
+      // Save outgoing tab's cursor & scroll position
+      const prevSel = view.state.selection.main
+      tabViewStateRef.current.set(activeTabRef.current, {
+        anchor: prevSel.anchor,
+        head: prevSel.head,
+        scrollTop: view.scrollDOM.scrollTop,
+        scrollLeft: view.scrollDOM.scrollLeft,
+      })
+
       activeTabRef.current = tabId
+      const saved = tabViewStateRef.current.get(tabId)
+      const docLen = normalizedValue.length
+      const nextAnchor = saved ? Math.max(0, Math.min(saved.anchor, docLen)) : 0
+      const nextHead = saved ? Math.max(0, Math.min(saved.head, docLen)) : 0
+
       if (currentDoc !== normalizedValue) {
         syncingRef.current = true
         try {
           view.dispatch({
             changes: { from: 0, to: currentDoc.length, insert: normalizedValue },
-            selection: { anchor: 0 },
+            selection: { anchor: nextAnchor, head: nextHead },
           })
         } finally {
           syncingRef.current = false
         }
       } else {
-        view.dispatch({ selection: { anchor: 0 } })
+        view.dispatch({ selection: { anchor: nextAnchor, head: nextHead } })
       }
-      const line = view.state.doc.lineAt(0)
-      onCursorRef.current({ line: line.number, col: 1, selected: 0, selectedText: '', selFrom: 0, selTo: 0 })
+
+      const targetTop = saved?.scrollTop ?? 0
+      const targetLeft = saved?.scrollLeft ?? 0
+      window.requestAnimationFrame(() => {
+        if (viewRef.current) {
+          viewRef.current.scrollDOM.scrollTop = targetTop
+          viewRef.current.scrollDOM.scrollLeft = targetLeft
+        }
+      })
+
+      const line = view.state.doc.lineAt(nextHead)
+      const selected = Math.abs(nextHead - nextAnchor)
+      onCursorRef.current({
+        line: line.number,
+        col: nextHead - line.from + 1,
+        selected,
+        selectedText: '',
+        selFrom: Math.min(nextAnchor, nextHead),
+        selTo: Math.max(nextAnchor, nextHead),
+      })
       return
     }
     if (currentDoc !== normalizedValue) {
