@@ -3024,6 +3024,8 @@ function App() {
           onCopyMarked={() => void handleCopyMarked()}
           statusText={findStatus}
           searchingDir={searchingDir}
+          matchCount={matches.length}
+          currentMatch={matches.length > 0 ? (matchIdx % matches.length) + 1 : 0}
           findInputRef={findInputRef}
           replaceInputRef={replaceInputRef}
         />

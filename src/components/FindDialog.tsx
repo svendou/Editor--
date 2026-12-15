@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { FolderOpen, X } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  Replace,
+  Search,
+  X,
+} from 'lucide-react'
 
 export type FindTab = 'find' | 'replace' | 'files' | 'mark'
 export type SearchMode = 'normal' | 'extended' | 'regex'
@@ -52,6 +61,8 @@ export interface FindDialogProps {
   onCopyMarked: () => void
   statusText: string
   searchingDir: boolean
+  matchCount?: number
+  currentMatch?: number
   findInputRef: React.RefObject<HTMLInputElement | null>
   replaceInputRef: React.RefObject<HTMLInputElement | null>
 }
@@ -85,9 +96,14 @@ export function FindDialog(props: FindDialogProps) {
 
   if (!open) return null
 
+  const showLiveCount =
+    props.findText.length > 0 &&
+    activeTab !== 'files' &&
+    typeof props.matchCount === 'number'
+
   return (
     <div
-      className={'npp-find-dialog glass-float ' + (!focused && autoFade ? 'unfocused' : '')}
+      className={'lg-find-dialog glass-float ' + (!focused && autoFade ? 'unfocused' : '')}
       style={{ transform: `translate(${pos.x}px, ${pos.y}px)` }}
       onFocusCapture={() => setFocused(true)}
       onBlurCapture={(e) => {
@@ -96,255 +112,335 @@ export function FindDialog(props: FindDialogProps) {
         }
       }}
     >
-      {/* Draggable header + 4 Notepad++ tabs */}
+      {/* Draggable macOS Liquid Glass Header */}
       <div
-        className="npp-find-header"
+        className="lg-find-head"
         onMouseDown={(e) => {
           if ((e.target as HTMLElement).closest('button')) return
           dragging.current = { startX: e.clientX, startY: e.clientY, origX: pos.x, origY: pos.y }
         }}
       >
-        <div className="npp-find-tabs">
-          <button className={activeTab === 'find' ? 'active' : ''} onClick={() => onTabChange('find')}>
+        <div className="lg-seg-control" role="tablist">
+          <button
+            role="tab"
+            aria-selected={activeTab === 'find'}
+            className={activeTab === 'find' ? 'active' : ''}
+            onClick={() => onTabChange('find')}
+          >
             {zh ? '查找' : 'Find'}
           </button>
-          <button className={activeTab === 'replace' ? 'active' : ''} onClick={() => onTabChange('replace')}>
+          <button
+            role="tab"
+            aria-selected={activeTab === 'replace'}
+            className={activeTab === 'replace' ? 'active' : ''}
+            onClick={() => onTabChange('replace')}
+          >
             {zh ? '替换' : 'Replace'}
           </button>
-          <button className={activeTab === 'files' ? 'active' : ''} onClick={() => onTabChange('files')}>
-            {zh ? '文件中查找' : 'Find in Files'}
+          <button
+            role="tab"
+            aria-selected={activeTab === 'files'}
+            className={activeTab === 'files' ? 'active' : ''}
+            onClick={() => onTabChange('files')}
+          >
+            {zh ? '文件中查找' : 'In Files'}
           </button>
-          <button className={activeTab === 'mark' ? 'active' : ''} onClick={() => onTabChange('mark')}>
+          <button
+            role="tab"
+            aria-selected={activeTab === 'mark'}
+            className={activeTab === 'mark' ? 'active' : ''}
+            onClick={() => onTabChange('mark')}
+          >
             {zh ? '标记' : 'Mark'}
           </button>
         </div>
-        <button className="mini-btn" title={zh ? '关闭 (Esc)' : 'Close (Esc)'} onClick={onClose}>
-          <X size={14} />
-        </button>
+
+        <div className="lg-find-head-right">
+          <button
+            type="button"
+            className={'lg-icon-toggle ' + (autoFade ? 'active' : '')}
+            title={zh ? '失焦时半透明' : 'Fade when unfocused'}
+            onClick={() => setAutoFade((v) => !v)}
+          >
+            {autoFade ? <Eye size={13} /> : <EyeOff size={13} />}
+          </button>
+          <button
+            type="button"
+            className="mini-btn"
+            title={zh ? '关闭 (Esc)' : 'Close (Esc)'}
+            onClick={onClose}
+          >
+            <X size={14} />
+          </button>
+        </div>
       </div>
 
-      {/* Body: Left inputs & options + Right action buttons */}
-      <div className="npp-find-body">
-        <div className="npp-find-left">
-          <div className="npp-field">
-            <label>{zh ? '查找目标:' : 'Find what:'}</label>
+      {/* Inputs Area */}
+      <div className="lg-find-body">
+        <div className="lg-input-shell">
+          <Search size={14} className="lg-input-ic" />
+          <input
+            ref={props.findInputRef}
+            list="npp-find-history"
+            placeholder={zh ? '输入查找内容…' : 'Find…'}
+            value={props.findText}
+            onChange={(e) => props.onFindTextChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                if (activeTab === 'files') props.onFindInFiles()
+                else if (activeTab === 'mark') props.onMarkAll()
+                else if (e.shiftKey) props.onFindPrev()
+                else props.onFindNext()
+              } else if (e.key === 'Escape') {
+                e.preventDefault()
+                onClose()
+              }
+            }}
+          />
+          {showLiveCount && (
+            <span className={'lg-match-badge ' + (props.matchCount === 0 ? 'empty' : '')}>
+              {props.matchCount === 0
+                ? zh ? '无匹配' : '0'
+                : `${props.currentMatch ?? 1} / ${props.matchCount}`}
+            </span>
+          )}
+          {props.findText && (
+            <button
+              type="button"
+              className="lg-inline-btn"
+              title={zh ? '清空' : 'Clear'}
+              onClick={() => props.onFindTextChange('')}
+            >
+              <X size={12} />
+            </button>
+          )}
+          {activeTab !== 'files' && (
+            <div className="lg-step-btns">
+              <button
+                type="button"
+                className="lg-inline-btn"
+                title={zh ? '上一个 (Shift+Enter)' : 'Previous (Shift+Enter)'}
+                onClick={props.onFindPrev}
+              >
+                <ChevronUp size={14} />
+              </button>
+              <button
+                type="button"
+                className="lg-inline-btn"
+                title={zh ? '下一个 (Enter)' : 'Next (Enter)'}
+                onClick={props.onFindNext}
+              >
+                <ChevronDown size={14} />
+              </button>
+            </div>
+          )}
+          <datalist id="npp-find-history">
+            {props.findHistory.map((h) => (
+              <option key={h} value={h} />
+            ))}
+          </datalist>
+        </div>
+
+        {(activeTab === 'replace' || activeTab === 'files') && (
+          <div className="lg-input-shell">
+            <Replace size={14} className="lg-input-ic" />
             <input
-              ref={props.findInputRef}
-              list="npp-find-history"
-              value={props.findText}
-              onChange={(e) => props.onFindTextChange(e.target.value)}
+              ref={props.replaceInputRef}
+              list="npp-replace-history"
+              placeholder={zh ? '替换为…' : 'Replace with…'}
+              value={props.replaceText}
+              onChange={(e) => props.onReplaceTextChange(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
-                  if (activeTab === 'files') props.onFindInFiles()
-                  else if (activeTab === 'mark') props.onMarkAll()
-                  else if (e.shiftKey) props.onFindPrev()
-                  else props.onFindNext()
+                  e.preventDefault()
+                  if (activeTab === 'replace') props.onReplaceOne()
+                  else props.onReplaceInFiles()
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  onClose()
                 }
               }}
             />
-            <datalist id="npp-find-history">
-              {props.findHistory.map((h) => (
+            {props.replaceText && (
+              <button
+                type="button"
+                className="lg-inline-btn"
+                title={zh ? '清空' : 'Clear'}
+                onClick={() => props.onReplaceTextChange('')}
+              >
+                <X size={12} />
+              </button>
+            )}
+            <datalist id="npp-replace-history">
+              {props.replaceHistory.map((h) => (
                 <option key={h} value={h} />
               ))}
             </datalist>
           </div>
+        )}
 
-          {(activeTab === 'replace' || activeTab === 'files') && (
-            <div className="npp-field">
-              <label>{zh ? '替换为:' : 'Replace with:'}</label>
+        {activeTab === 'files' && (
+          <div className="lg-files-row">
+            <div className="lg-input-shell lg-dir-shell">
+              <FolderOpen size={13} className="lg-input-ic" />
               <input
-                ref={props.replaceInputRef}
-                list="npp-replace-history"
-                value={props.replaceText}
-                onChange={(e) => props.onReplaceTextChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && activeTab === 'replace') props.onReplaceOne()
-                }}
+                placeholder={zh ? '目标文件夹路径…' : 'Folder path…'}
+                value={props.dirPath}
+                onChange={(e) => props.onDirPathChange(e.target.value)}
               />
-              <datalist id="npp-replace-history">
-                {props.replaceHistory.map((h) => (
-                  <option key={h} value={h} />
-                ))}
-              </datalist>
+              <button
+                type="button"
+                className="lg-inline-btn"
+                title={zh ? '选择文件夹' : 'Browse folder'}
+                onClick={props.onPickFolder}
+              >
+                …
+              </button>
             </div>
-          )}
-
-          {activeTab === 'files' && (
-            <>
-              <div className="npp-field">
-                <label>{zh ? '文件过滤:' : 'Filters:'}</label>
-                <input
-                  placeholder="*.* / *.ts *.py *.md"
-                  value={props.dirFilters}
-                  onChange={(e) => props.onDirFiltersChange(e.target.value)}
-                />
-              </div>
-              <div className="npp-field">
-                <label>{zh ? '目录:' : 'Directory:'}</label>
-                <div className="npp-dir-row">
-                  <input
-                    placeholder={zh ? '选择要搜索的文件夹…' : 'Select folder…'}
-                    value={props.dirPath}
-                    onChange={(e) => props.onDirPathChange(e.target.value)}
-                  />
-                  <button className="mini-action" title={zh ? '浏览目录' : 'Browse'} onClick={props.onPickFolder}>
-                    <FolderOpen size={13} />
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* Checkboxes + Search Modes */}
-          <div className="npp-options-grid">
-            <div className="npp-checks">
-              {activeTab !== 'files' && (
-                <label className="npp-check">
-                  <input
-                    type="checkbox"
-                    checked={props.backward}
-                    onChange={(e) => props.onBackwardChange(e.target.checked)}
-                  />
-                  <span>{zh ? '反向查找' : 'Backward direction'}</span>
-                </label>
-              )}
-              <label className="npp-check">
-                <input
-                  type="checkbox"
-                  checked={props.wholeWord}
-                  onChange={(e) => props.onWholeWordChange(e.target.checked)}
-                />
-                <span>{zh ? '全词匹配' : 'Match whole word only'}</span>
-              </label>
-              <label className="npp-check">
-                <input
-                  type="checkbox"
-                  checked={props.matchCase}
-                  onChange={(e) => props.onMatchCaseChange(e.target.checked)}
-                />
-                <span>{zh ? '匹配大小写' : 'Match case'}</span>
-              </label>
-              {activeTab !== 'files' ? (
-                <label className="npp-check">
-                  <input
-                    type="checkbox"
-                    checked={props.wrapAround}
-                    onChange={(e) => props.onWrapAroundChange(e.target.checked)}
-                  />
-                  <span>{zh ? '循环查找' : 'Wrap around'}</span>
-                </label>
-              ) : (
-                <label className="npp-check">
-                  <input
-                    type="checkbox"
-                    checked={props.includeSubdirs}
-                    onChange={(e) => props.onIncludeSubdirsChange(e.target.checked)}
-                  />
-                  <span>{zh ? '包含子目录' : 'In all sub-folders'}</span>
-                </label>
-              )}
-              {activeTab !== 'files' && (
-                <label className="npp-check">
-                  <input
-                    type="checkbox"
-                    checked={props.inSelection}
-                    onChange={(e) => props.onInSelectionChange(e.target.checked)}
-                  />
-                  <span>{zh ? '选取范围内' : 'In selection'}</span>
-                </label>
-              )}
+            <div className="lg-input-shell lg-filter-shell">
+              <input
+                placeholder={zh ? '过滤 (*.ts;*.md)' : 'Filter (*.ts;*.md)'}
+                value={props.dirFilters}
+                onChange={(e) => props.onDirFiltersChange(e.target.value)}
+              />
             </div>
+            <button
+              type="button"
+              className={'lg-chip ' + (props.includeSubdirs ? 'active' : '')}
+              onClick={() => props.onIncludeSubdirsChange(!props.includeSubdirs)}
+            >
+              {zh ? '含子目录' : 'Subdirs'}
+            </button>
+          </div>
+        )}
 
-            <div className="npp-mode-box">
-              <div className="npp-box-title">{zh ? '查找模式' : 'Search Mode'}</div>
-              <label className="npp-radio">
-                <input
-                  type="radio"
-                  name="npp-mode"
-                  checked={props.searchMode === 'normal'}
-                  onChange={() => props.onSearchModeChange('normal')}
-                />
-                <span>{zh ? '普通' : 'Normal'}</span>
-              </label>
-              <label className="npp-radio">
-                <input
-                  type="radio"
-                  name="npp-mode"
-                  checked={props.searchMode === 'extended'}
-                  onChange={() => props.onSearchModeChange('extended')}
-                />
-                <span>{zh ? '扩展 (\\n, \\r, \\t, \\0)' : 'Extended (\\n, \\r, \\t)'}</span>
-              </label>
-              <div className="npp-regex-row">
-                <label className="npp-radio">
-                  <input
-                    type="radio"
-                    name="npp-mode"
-                    checked={props.searchMode === 'regex'}
-                    onChange={() => props.onSearchModeChange('regex')}
-                  />
-                  <span>{zh ? '正则表达式' : 'Regular expression'}</span>
-                </label>
-                <label className={'npp-check ' + (props.searchMode !== 'regex' ? 'disabled' : '')}>
-                  <input
-                    type="checkbox"
-                    disabled={props.searchMode !== 'regex'}
-                    checked={props.dotAll}
-                    onChange={(e) => props.onDotAllChange(e.target.checked)}
-                  />
-                  <span>{zh ? '. 匹配换行' : '. matches newline'}</span>
-                </label>
-              </div>
-              <label className="npp-check fade-opt">
-                <input
-                  type="checkbox"
-                  checked={autoFade}
-                  onChange={(e) => setAutoFade(e.target.checked)}
-                />
-                <span>{zh ? '失去焦点后半透明' : 'Transparent on blur'}</span>
-              </label>
-            </div>
+        {/* Mode Segmented Control + Liquid Glass Option Chips (Zero native checkboxes/radios!) */}
+        <div className="lg-options-bar">
+          <div className="lg-seg-control compact" title={zh ? '查找模式' : 'Search mode'}>
+            <button
+              type="button"
+              className={props.searchMode === 'normal' ? 'active' : ''}
+              onClick={() => props.onSearchModeChange('normal')}
+            >
+              {zh ? '普通' : 'Normal'}
+            </button>
+            <button
+              type="button"
+              className={props.searchMode === 'extended' ? 'active' : ''}
+              onClick={() => props.onSearchModeChange('extended')}
+              title={zh ? '支持 \\n \\r \\t \\0 转义' : 'Extended (\\n, \\r, \\t, \\0)'}
+            >
+              {zh ? '扩展 \\n' : 'Ext \\n'}
+            </button>
+            <button
+              type="button"
+              className={props.searchMode === 'regex' ? 'active' : ''}
+              onClick={() => props.onSearchModeChange('regex')}
+            >
+              {zh ? '正则 .*' : 'Regex'}
+            </button>
+          </div>
+
+          <div className="lg-chips">
+            <button
+              type="button"
+              className={'lg-chip ' + (props.matchCase ? 'active' : '')}
+              title={zh ? '区分大小写' : 'Match Case'}
+              onClick={() => props.onMatchCaseChange(!props.matchCase)}
+            >
+              <span className="lg-chip-sym">Aa</span>
+              <span>{zh ? '大小写' : 'Case'}</span>
+            </button>
+            <button
+              type="button"
+              className={'lg-chip ' + (props.wholeWord ? 'active' : '')}
+              title={zh ? '全词匹配' : 'Whole Word'}
+              onClick={() => props.onWholeWordChange(!props.wholeWord)}
+            >
+              <span className="lg-chip-sym">W</span>
+              <span>{zh ? '全词' : 'Word'}</span>
+            </button>
+            {activeTab !== 'files' && (
+              <button
+                type="button"
+                className={'lg-chip ' + (props.wrapAround ? 'active' : '')}
+                title={zh ? '到达末尾后循环查找' : 'Wrap Around'}
+                onClick={() => props.onWrapAroundChange(!props.wrapAround)}
+              >
+                <span>{zh ? '循环' : 'Wrap'}</span>
+              </button>
+            )}
+            {(activeTab === 'find' || activeTab === 'replace') && (
+              <button
+                type="button"
+                className={'lg-chip ' + (props.backward ? 'active' : '')}
+                title={zh ? '向上反向查找' : 'Backward Direction'}
+                onClick={() => props.onBackwardChange(!props.backward)}
+              >
+                <span>{zh ? '反向' : 'Back'}</span>
+              </button>
+            )}
+            {activeTab !== 'files' && (
+              <button
+                type="button"
+                className={'lg-chip ' + (props.inSelection ? 'active' : '')}
+                title={zh ? '仅在选中范围内查找/替换' : 'In Selection'}
+                onClick={() => props.onInSelectionChange(!props.inSelection)}
+              >
+                <span>{zh ? '选区内' : 'Selection'}</span>
+              </button>
+            )}
+            {props.searchMode === 'regex' && (
+              <button
+                type="button"
+                className={'lg-chip ' + (props.dotAll ? 'active' : '')}
+                title={zh ? '. 匹配换行符 (dotAll)' : '. matches newline'}
+                onClick={() => props.onDotAllChange(!props.dotAll)}
+              >
+                <span>{zh ? '. 换行' : 'DotAll'}</span>
+              </button>
+            )}
           </div>
         </div>
+      </div>
 
-        {/* Right vertical action buttons (classic Notepad++ workflow) */}
-        <div className="npp-find-actions">
+      {/* Horizontal Footer Action Bar */}
+      <div className="lg-find-foot">
+        <span className="lg-find-status" title={props.statusText}>
+          {props.statusText || (zh ? 'Enter 下一个 · Shift+Enter 上一个 · 拖动顶部可移动' : 'Enter next · Shift+Enter prev')}
+        </span>
+        <div className="lg-find-actions">
           {activeTab === 'find' && (
             <>
-              <button className="npp-btn primary" onClick={props.onFindNext}>
-                {zh ? '查找下一个' : 'Find Next'}
-              </button>
-              <button className="npp-btn" onClick={props.onCount}>
+              <button type="button" className="lg-act-btn" onClick={props.onCount}>
                 {zh ? '计数' : 'Count'}
               </button>
-              <button className="npp-btn" onClick={props.onFindAllCurrent}>
-                {zh ? '在当前文件中查找' : 'Find All in Current'}
+              <button type="button" className="lg-act-btn" onClick={props.onFindAllCurrent}>
+                {zh ? '当前文件全部' : 'All Current'}
               </button>
-              <button className="npp-btn" onClick={props.onFindAllOpenTabs}>
-                {zh ? '查找所有打开文件' : 'Find All in Open Tabs'}
+              <button type="button" className="lg-act-btn" onClick={props.onFindAllOpenTabs}>
+                {zh ? '所有标签' : 'All Tabs'}
               </button>
-              <button className="npp-btn" onClick={onClose}>
-                {zh ? '关闭' : 'Close'}
+              <button type="button" className="lg-act-btn primary" onClick={props.onFindNext}>
+                {zh ? '查找下一个' : 'Find Next'}
               </button>
             </>
           )}
 
           {activeTab === 'replace' && (
             <>
-              <button className="npp-btn primary" onClick={props.onFindNext}>
-                {zh ? '查找下一个' : 'Find Next'}
+              <button type="button" className="lg-act-btn" onClick={props.onReplaceAllOpenTabs}>
+                {zh ? '替换所有标签' : 'All Tabs'}
               </button>
-              <button className="npp-btn" onClick={props.onReplaceOne}>
-                {zh ? '替换' : 'Replace'}
-              </button>
-              <button className="npp-btn" onClick={props.onReplaceAllCurrent}>
+              <button type="button" className="lg-act-btn" onClick={props.onReplaceAllCurrent}>
                 {zh ? '全部替换' : 'Replace All'}
               </button>
-              <button className="npp-btn" onClick={props.onReplaceAllOpenTabs}>
-                {zh ? '替换所有打开文件' : 'Replace All in Open'}
+              <button type="button" className="lg-act-btn" onClick={props.onReplaceOne}>
+                {zh ? '替换' : 'Replace'}
               </button>
-              <button className="npp-btn" onClick={onClose}>
-                {zh ? '关闭' : 'Close'}
+              <button type="button" className="lg-act-btn primary" onClick={props.onFindNext}>
+                {zh ? '下一个' : 'Next'}
               </button>
             </>
           )}
@@ -352,47 +448,38 @@ export function FindDialog(props: FindDialogProps) {
           {activeTab === 'files' && (
             <>
               <button
-                className="npp-btn primary"
+                type="button"
+                className="lg-act-btn"
+                disabled={props.searchingDir}
+                onClick={props.onReplaceInFiles}
+              >
+                {zh ? '文件中替换' : 'Replace in Files'}
+              </button>
+              <button
+                type="button"
+                className="lg-act-btn primary"
                 disabled={props.searchingDir}
                 onClick={props.onFindInFiles}
               >
                 {props.searchingDir ? (zh ? '搜索中…' : 'Searching…') : zh ? '全部查找' : 'Find All'}
-              </button>
-              <button
-                className="npp-btn"
-                disabled={props.searchingDir}
-                onClick={props.onReplaceInFiles}
-              >
-                {zh ? '在文件中替换' : 'Replace in Files'}
-              </button>
-              <button className="npp-btn" onClick={onClose}>
-                {zh ? '关闭' : 'Close'}
               </button>
             </>
           )}
 
           {activeTab === 'mark' && (
             <>
-              <button className="npp-btn primary" onClick={props.onMarkAll}>
+              <button type="button" className="lg-act-btn" onClick={props.onClearMarks}>
+                {zh ? '清除标记' : 'Clear'}
+              </button>
+              <button type="button" className="lg-act-btn" onClick={props.onCopyMarked}>
+                {zh ? '复制标记' : 'Copy Marked'}
+              </button>
+              <button type="button" className="lg-act-btn primary" onClick={props.onMarkAll}>
                 {zh ? '标记全部' : 'Mark All'}
-              </button>
-              <button className="npp-btn" onClick={props.onClearMarks}>
-                {zh ? '清除所有标记' : 'Clear all marks'}
-              </button>
-              <button className="npp-btn" onClick={props.onCopyMarked}>
-                {zh ? '复制标记文本' : 'Copy Marked Text'}
-              </button>
-              <button className="npp-btn" onClick={onClose}>
-                {zh ? '关闭' : 'Close'}
               </button>
             </>
           )}
         </div>
-      </div>
-
-      {/* Dialog status footer */}
-      <div className="npp-find-status">
-        {props.statusText || (zh ? '提示：可拖动顶部栏移动窗口' : 'Tip: Drag header to move dialog')}
       </div>
     </div>
   )
