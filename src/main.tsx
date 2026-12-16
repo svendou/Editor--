@@ -26,6 +26,8 @@ import { SnippetsModal } from './components/SnippetsModal'
 import { ClipboardHistoryModal } from './components/ClipboardHistoryModal'
 import { DataTreeModal } from './components/DataTreeModal'
 import { LogFilterModal } from './components/LogFilterModal'
+import { CsvTableView } from './components/CsvTableView'
+import { SessionsModal, loadSessions, persistSessions, type WorkspaceSession } from './components/SessionsModal'
 import { MarkdownPreview } from './components/MarkdownPreview'
 import { OutputDock } from './components/OutputDock'
 import { UpdateModal } from './components/UpdateModal'
@@ -108,7 +110,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '2.1.0'
+const APP_VERSION = '2.2.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -166,6 +168,12 @@ function App() {
   const [showLogFilter, setShowLogFilter] = useState(false)
   const [showDataTree, setShowDataTree] = useState(false)
   const [editSubMenu, setEditSubMenu] = useState<'format' | 'dev' | 'lines' | 'bookmarks' | null>(null)
+  const [fileSubMenu, setFileSubMenu] = useState<'recent' | null>(null)
+  const [viewSubMenu, setViewSubMenu] = useState<'theme' | 'diff' | 'zoom' | null>(null)
+  const [csvMode, setCsvMode] = useState<'edit' | 'table'>('edit')
+  const [showSessions, setShowSessions] = useState(false)
+  const [sessions, setSessions] = useState<WorkspaceSession[]>(loadSessions)
+  const [replacePreview, setReplacePreview] = useState<{ files: Array<{ path: string; name: string; count: number }>; totalHits: number } | null>(null)
   const clipHistory = useClipboardHistory()
   const [keymapPreset, setKeymapPreset] = useState<'notepadpp' | 'vscode'>(() =>
     localStorage.getItem('editormm-keymap') === 'vscode' ? 'vscode' : 'notepadpp'
@@ -1744,13 +1752,8 @@ function App() {
     }
   }, [dirFilters, dirPath, dotAll, findText, includeSubdirs, locale, matchCase, pushHistory, searchMode, wholeWord])
 
-  const handleReplaceInFiles = useCallback(async () => {
-    if (!dirPath.trim() || !findText) {
-      setFindStatus(locale === 'zh' ? '请先输入查找目标并选择目录' : 'Enter query and directory first')
-      return
-    }
-    pushHistory('find', findText)
-    pushHistory('replace', replaceText)
+  const executeReplaceInFiles = useCallback(async () => {
+    setReplacePreview(null)
     setSearchingDir(true)
     try {
       const res = await replaceInDirectory({
@@ -1770,6 +1773,47 @@ function App() {
           ? `已在 ${res.filesModified} 个文件中替换 ${res.totalReplacements} 处`
           : `Replaced ${res.totalReplacements} in ${res.filesModified} file(s)`
       )
+    } catch (err) {
+      setFindStatus(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSearchingDir(false)
+    }
+  }, [dirFilters, dirPath, dotAll, findText, includeSubdirs, locale, matchCase, replaceText, searchMode, wholeWord])
+
+  const handleReplaceInFiles = useCallback(async () => {
+    if (!dirPath.trim() || !findText) {
+      setFindStatus(locale === 'zh' ? '请先输入查找目标并选择目录' : 'Enter query and directory first')
+      return
+    }
+    pushHistory('find', findText)
+    pushHistory('replace', replaceText)
+    setSearchingDir(true)
+    try {
+      const hits = await searchInDirectory({
+        dir: dirPath.trim(),
+        query: findText,
+        filters: dirFilters,
+        includeSubdirs,
+        matchCase,
+        wholeWord,
+        useRegex: searchMode === 'regex',
+        dotAll,
+        useExtended: searchMode === 'extended',
+      })
+      if (hits.length === 0) {
+        setFindStatus(locale === 'zh' ? '未找到可替换的匹配项' : 'No matches to replace')
+        return
+      }
+      const byFile = new Map<string, { path: string; name: string; count: number }>()
+      for (const h of hits) {
+        const prev = byFile.get(h.path)
+        if (prev) prev.count += 1
+        else byFile.set(h.path, { path: h.path, name: h.name, count: 1 })
+      }
+      setReplacePreview({
+        files: [...byFile.values()].sort((a, b) => b.count - a.count),
+        totalHits: hits.length,
+      })
     } catch (err) {
       setFindStatus(err instanceof Error ? err.message : String(err))
     } finally {
@@ -2227,6 +2271,8 @@ function App() {
         if (showClipHistory) setShowClipHistory(false)
         if (showLogFilter) setShowLogFilter(false)
         if (showDataTree) setShowDataTree(false)
+        if (showSessions) setShowSessions(false)
+        if (replacePreview) setReplacePreview(null)
         if (showGoto) setShowGoto(false)
         if (pendingCloseId) setPendingCloseId(null)
         if (showUpdateModal && !updating) setShowUpdateModal(false)
@@ -2325,6 +2371,7 @@ function App() {
     return () => window.clearTimeout(timer)
   }, [current.chunked, current.content, current.language, current.largeFile])
   const isMarkdown = current.language === 'Markdown'
+  const isCsv = /\.(csv|tsv)$/i.test(current.name)
   const showEditorPane = !isMarkdown || mdMode !== 'preview'
   const showPreviewPane = isMarkdown && mdMode !== 'edit'
   const previewHtml = useMemo(
@@ -2623,45 +2670,60 @@ function App() {
               {t.menuFile}
             </button>
             {openMenu === 'file' && (
-              <div className="menu-dropdown glass-float">
-                <button onClick={createTab}><span>{t.newTab}</span><kbd>{mac ? '⌘N' : 'Ctrl+N'}</kbd></button>
-                <button onClick={() => { setOpenMenu(null); setQuickMode('files') }}><span>{t.quickOpen}</span><kbd>{mac ? '⌘P' : 'Ctrl+P'}</kbd></button>
-                <button onClick={() => { setOpenMenu(null); void openNewWindow() }}><span>{t.newWindow}</span><kbd>{mac ? '⇧⌘N' : 'Ctrl+Shift+N'}</kbd></button>
-                <button onClick={() => void createTabFromClipboard()}><span>{t.newTabFromClipboard}</span></button>
-                <button onClick={() => void handleOpenFile()}><span>{t.openFile}</span><kbd>{mac ? '⌘O' : 'Ctrl+O'}</kbd></button>
-                <button onClick={() => void handleOpenWorkspaceFolder()}><span>{t.openFolder}</span></button>
-                <button onClick={reopenClosedTab}><span>{t.reopenClosed}</span><kbd>{mac ? '⇧⌘T' : 'Ctrl+Shift+T'}</kbd></button>
+              <div
+                className="menu-dropdown glass-float has-submenus"
+                onMouseLeave={() => setFileSubMenu(null)}
+              >
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={createTab}><span>{t.newTab}</span><kbd>{mac ? '⌘N' : 'Ctrl+N'}</kbd></button>
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => { setOpenMenu(null); setQuickMode('files') }}><span>{t.quickOpen}</span><kbd>{mac ? '⌘P' : 'Ctrl+P'}</kbd></button>
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => { setOpenMenu(null); void openNewWindow() }}><span>{t.newWindow}</span><kbd>{mac ? '⇧⌘N' : 'Ctrl+Shift+N'}</kbd></button>
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => void createTabFromClipboard()}><span>{t.newTabFromClipboard}</span></button>
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => void handleOpenFile()}><span>{t.openFile}</span><kbd>{mac ? '⌘O' : 'Ctrl+O'}</kbd></button>
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => void handleOpenWorkspaceFolder()}><span>{t.openFolder}</span></button>
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={reopenClosedTab}><span>{t.reopenClosed}</span><kbd>{mac ? '⇧⌘T' : 'Ctrl+Shift+T'}</kbd></button>
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => { setOpenMenu(null); setShowSessions(true) }}>
+                  <span>{locale === 'zh' ? '工作区标签快照…' : 'Workspace Sessions…'}</span>
+                </button>
                 {recentFiles.length > 0 && (
-                  <>
-                    <div className="pop-sep" />
-                    <div className="pop-heading">{t.recentFiles}</div>
-                    {recentFiles.slice(0, 6).map((rp) => (
-                      <button
-                        key={rp}
-                        title={rp}
-                        onClick={() => {
-                          setOpenMenu(null)
-                          void openFileByPath(rp)
-                            .then((opened) => openOpenedFile(opened))
-                            .catch(() => {})
-                        }}
-                      >
-                        <span className="recent-name">{rp.split(/[\\/]/).pop() || rp}</span>
-                      </button>
-                    ))}
-                  </>
+                  <div
+                    className={'menu-sub-wrap' + (fileSubMenu === 'recent' ? ' active' : '')}
+                    onMouseEnter={() => setFileSubMenu('recent')}
+                  >
+                    <button type="button" onClick={() => setFileSubMenu((v) => (v === 'recent' ? null : 'recent'))}>
+                      <span>{t.recentFiles}</span>
+                      <span className="menu-sub-arrow">▸</span>
+                    </button>
+                    {fileSubMenu === 'recent' && (
+                      <div className="menu-submenu glass-float">
+                        {recentFiles.slice(0, 10).map((rp) => (
+                          <button
+                            key={rp}
+                            title={rp}
+                            onClick={() => {
+                              setOpenMenu(null)
+                              void openFileByPath(rp)
+                                .then((opened) => openOpenedFile(opened))
+                                .catch(() => {})
+                            }}
+                          >
+                            <span className="recent-name">{rp.split(/[\\/]/).pop() || rp}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )}
                 <div className="pop-sep" />
-                <button onClick={() => void handleSave()}><span>{t.save}</span><kbd>{mac ? '⌘S' : 'Ctrl+S'}</kbd></button>
-                <button onClick={() => void handleSaveAll()}><span>{t.saveAll}</span><kbd>{mac ? '⌥⌘S' : 'Ctrl+Alt+S'}</kbd></button>
-                <button onClick={() => { setAutoSave((v) => !v); setOpenMenu(null) }}><span>{t.autoSave}</span><em>{autoSave ? t.on : t.off}</em></button>
-                <button onClick={() => void handleSaveAs()}><span>{t.saveAs}</span><kbd>{mac ? '⇧⌘S' : 'Ctrl+Shift+S'}</kbd></button>
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => void handleSave()}><span>{t.save}</span><kbd>{mac ? '⌘S' : 'Ctrl+S'}</kbd></button>
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => void handleSaveAll()}><span>{t.saveAll}</span><kbd>{mac ? '⌥⌘S' : 'Ctrl+Alt+S'}</kbd></button>
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => { setAutoSave((v) => !v); setOpenMenu(null) }}><span>{t.autoSave}</span><em>{autoSave ? t.on : t.off}</em></button>
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => void handleSaveAs()}><span>{t.saveAs}</span><kbd>{mac ? '⇧⌘S' : 'Ctrl+Shift+S'}</kbd></button>
                 {isMarkdown && (
-                  <button onClick={() => void handleExportHtml()}><span>{t.exportHtml}</span></button>
+                  <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => void handleExportHtml()}><span>{t.exportHtml}</span></button>
                 )}
-                <button onClick={() => { setOpenMenu(null); window.print() }}><span>{t.printDoc}</span></button>
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => { setOpenMenu(null); window.print() }}><span>{t.printDoc}</span></button>
                 <div className="pop-sep" />
-                <button onClick={() => requestCloseTab(current.id)}><span>{t.closeTab}</span><kbd>{mac ? '⌘W' : 'Ctrl+W'}</kbd></button>
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => requestCloseTab(current.id)}><span>{t.closeTab}</span><kbd>{mac ? '⌘W' : 'Ctrl+W'}</kbd></button>
               </div>
             )}
           </div>
@@ -2902,65 +2964,118 @@ function App() {
               {t.menuView}
             </button>
             {openMenu === 'view' && (
-              <div className="menu-dropdown glass-float">
-                <button onClick={() => { setOpenMenu(null); setShowSettings(true) }}>
+              <div
+                className="menu-dropdown glass-float has-submenus"
+                onMouseLeave={() => setViewSubMenu(null)}
+              >
+                <button onMouseEnter={() => setViewSubMenu(null)} onClick={() => { setOpenMenu(null); setShowSettings(true) }}>
                   <span>{t.preferences}</span><kbd>{mac ? '⌘,' : 'Ctrl+,'}</kbd>
                 </button>
-                <button onClick={() => { setOpenMenu(null); setShowPalette(true) }}>
+                <button onMouseEnter={() => setViewSubMenu(null)} onClick={() => { setOpenMenu(null); setShowPalette(true) }}>
                   <span>{t.commandPalette}</span><kbd>{mac ? '⇧⌘P' : 'Ctrl+Shift+P'}</kbd>
                 </button>
                 <div className="pop-sep" />
-                <button onClick={() => { setZenMode((v) => !v); setOpenMenu(null) }}>
+                <button onMouseEnter={() => setViewSubMenu(null)} onClick={() => { setZenMode((v) => !v); setOpenMenu(null) }}>
                   <span>{t.zenMode}</span><kbd>F11</kbd>
                 </button>
-                <button onClick={() => { setFoldAction({ kind: 'foldAll', seq: Date.now() }); setOpenMenu(null) }}>
-                  <span>{t.foldAllCode}</span>
-                </button>
-                <button onClick={() => { setFoldAction({ kind: 'unfoldAll', seq: Date.now() }); setOpenMenu(null) }}>
-                  <span>{t.unfoldAllCode}</span>
-                </button>
-                <button onClick={() => { setShowTree((v) => !v); setOpenMenu(null) }}>
+                <button onMouseEnter={() => setViewSubMenu(null)} onClick={() => { setShowTree((v) => !v); setOpenMenu(null) }}>
                   <span>{t.toggleSidebar}</span><em>{showTree ? t.on : t.off}</em>
                 </button>
-                <button onClick={() => { setShowWhitespace((v) => !v); setOpenMenu(null) }}>
-                  <span>{t.showWhitespace}</span><em>{showWhitespace ? t.on : t.off}</em>
-                </button>
-                <button onClick={() => { setShowMinimap((v) => !v); setOpenMenu(null) }}>
-                  <span>{t.toggleMinimap}</span><em>{showMinimap ? t.on : t.off}</em>
-                </button>
-                <button onClick={() => { setWordWrap((v) => !v); setOpenMenu(null) }}>
+                <button onMouseEnter={() => setViewSubMenu(null)} onClick={() => { setWordWrap((v) => !v); setOpenMenu(null) }}>
                   <span>{t.wordWrap}</span><em>{wordWrap ? t.on : t.off}</em>
                 </button>
-                <button onClick={() => { setTheme((cur) => (cur === 'obsidian' ? 'nord' : cur === 'nord' ? 'paper' : cur === 'paper' ? 'crystal' : 'obsidian')); setOpenMenu(null) }}>
-                  <span>{t.appearance}</span><em>{dark ? t.dark : t.light}</em>
+                <button onMouseEnter={() => setViewSubMenu(null)} onClick={() => { setShowMinimap((v) => !v); setOpenMenu(null) }}>
+                  <span>{t.toggleMinimap}</span><em>{showMinimap ? t.on : t.off}</em>
                 </button>
-                <button onClick={() => { setLocale((l) => (l === 'zh' ? 'en' : 'zh')); setOpenMenu(null) }}>
-                  <span>{t.uiLang}</span><em>{locale === 'zh' ? '中文' : 'English'}</em>
+                <button onMouseEnter={() => setViewSubMenu(null)} onClick={() => { setShowWhitespace((v) => !v); setOpenMenu(null) }}>
+                  <span>{t.showWhitespace}</span><em>{showWhitespace ? t.on : t.off}</em>
                 </button>
-                <div className="pop-sep" />
-                <button onClick={() => { setFontSize((s) => Math.min(28, Number((s + 1).toFixed(1)))); setOpenMenu(null) }}>
-                  <span>{t.zoomIn}</span><kbd>{mac ? '⌘+' : 'Ctrl++'}</kbd>
-                </button>
-                <button onClick={() => { setFontSize((s) => Math.max(10, Number((s - 1).toFixed(1)))); setOpenMenu(null) }}>
-                  <span>{t.zoomOut}</span><kbd>{mac ? '⌘-' : 'Ctrl+-'}</kbd>
-                </button>
-                <div className="pop-sep" />
-                <button onClick={toggleSplitEditor}>
+                <button onMouseEnter={() => setViewSubMenu(null)} onClick={toggleSplitEditor}>
                   <span>{t.splitEditor}</span><em>{splitTab ? t.on : t.off}</em>
                 </button>
-                <button onClick={handleDiffWithOtherTab}><span>{t.diffWithNextTab}</span></button>
-                <button onClick={() => void handleDiffWithDisk()}><span>{t.diffWithDisk}</span></button>
-                <button onClick={() => void handleDiffWithClipboard()}><span>{t.diffWithClipboard}</span></button>
-                <button onClick={() => void handleDiffWithGitHead()}><span>{t.diffWithGitHead}</span></button>
-                <button onClick={() => { setShowHex((v) => !v); setOpenMenu(null) }}>
-                  <span>{t.hexView}</span><em>{showHex ? t.on : t.off}</em>
-                </button>
-                <button onClick={() => { setTailing((v) => !v); setOpenMenu(null) }}>
-                  <span>{t.tailMode}</span><em>{tailing ? t.on : t.off}</em>
-                </button>
                 <div className="pop-sep" />
-                <button onClick={() => { setFontSize(13.5); setOpenMenu(null) }}>
-                  <span>{t.zoomReset}</span><kbd>{mac ? '⌘0' : 'Ctrl+0'}</kbd>
+
+                {/* Submenu: Appearance Theme */}
+                <div
+                  className={'menu-sub-wrap' + (viewSubMenu === 'theme' ? ' active' : '')}
+                  onMouseEnter={() => setViewSubMenu('theme')}
+                >
+                  <button type="button" onClick={() => setViewSubMenu((v) => (v === 'theme' ? null : 'theme'))}>
+                    <span>{t.appearance}</span>
+                    <span className="menu-sub-arrow">▸</span>
+                  </button>
+                  {viewSubMenu === 'theme' && (
+                    <div className="menu-submenu glass-float">
+                      {(['obsidian', 'nord', 'paper', 'crystal'] as const).map((th) => (
+                        <button key={th} onClick={() => { setTheme(th); setOpenMenu(null) }}>
+                          <span>{th.charAt(0).toUpperCase() + th.slice(1)}</span>
+                          <em>{theme === th ? '✓' : ''}</em>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Submenu: Diff & Inspect */}
+                <div
+                  className={'menu-sub-wrap' + (viewSubMenu === 'diff' ? ' active' : '')}
+                  onMouseEnter={() => setViewSubMenu('diff')}
+                >
+                  <button type="button" onClick={() => setViewSubMenu((v) => (v === 'diff' ? null : 'diff'))}>
+                    <span>{locale === 'zh' ? '文件对比与查看器' : 'Compare & Viewers'}</span>
+                    <span className="menu-sub-arrow">▸</span>
+                  </button>
+                  {viewSubMenu === 'diff' && (
+                    <div className="menu-submenu glass-float">
+                      <button onClick={handleDiffWithOtherTab}><span>{t.diffWithNextTab}</span></button>
+                      <button onClick={() => void handleDiffWithDisk()}><span>{t.diffWithDisk}</span></button>
+                      <button onClick={() => void handleDiffWithClipboard()}><span>{t.diffWithClipboard}</span></button>
+                      <button onClick={() => void handleDiffWithGitHead()}><span>{t.diffWithGitHead}</span></button>
+                      <div className="pop-sep" />
+                      <button onClick={() => { setShowHex((v) => !v); setOpenMenu(null) }}>
+                        <span>{t.hexView}</span><em>{showHex ? t.on : t.off}</em>
+                      </button>
+                      <button onClick={() => { setTailing((v) => !v); setOpenMenu(null) }}>
+                        <span>{t.tailMode}</span><em>{tailing ? t.on : t.off}</em>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Submenu: Zoom & Folding */}
+                <div
+                  className={'menu-sub-wrap' + (viewSubMenu === 'zoom' ? ' active' : '')}
+                  onMouseEnter={() => setViewSubMenu('zoom')}
+                >
+                  <button type="button" onClick={() => setViewSubMenu((v) => (v === 'zoom' ? null : 'zoom'))}>
+                    <span>{locale === 'zh' ? '缩放与代码折叠' : 'Zoom & Folding'}</span>
+                    <span className="menu-sub-arrow">▸</span>
+                  </button>
+                  {viewSubMenu === 'zoom' && (
+                    <div className="menu-submenu glass-float">
+                      <button onClick={() => { setFontSize((s) => Math.min(28, Number((s + 1).toFixed(1)))); setOpenMenu(null) }}>
+                        <span>{t.zoomIn}</span><kbd>{mac ? '⌘+' : 'Ctrl++'}</kbd>
+                      </button>
+                      <button onClick={() => { setFontSize((s) => Math.max(10, Number((s - 1).toFixed(1)))); setOpenMenu(null) }}>
+                        <span>{t.zoomOut}</span><kbd>{mac ? '⌘-' : 'Ctrl+-'}</kbd>
+                      </button>
+                      <button onClick={() => { setFontSize(13.5); setOpenMenu(null) }}>
+                        <span>{t.zoomReset}</span><kbd>{mac ? '⌘0' : 'Ctrl+0'}</kbd>
+                      </button>
+                      <div className="pop-sep" />
+                      <button onClick={() => { setFoldAction({ kind: 'foldAll', seq: Date.now() }); setOpenMenu(null) }}>
+                        <span>{t.foldAllCode}</span>
+                      </button>
+                      <button onClick={() => { setFoldAction({ kind: 'unfoldAll', seq: Date.now() }); setOpenMenu(null) }}>
+                        <span>{t.unfoldAllCode}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="pop-sep" />
+                <button onMouseEnter={() => setViewSubMenu(null)} onClick={() => { setLocale((l) => (l === 'zh' ? 'en' : 'zh')); setOpenMenu(null) }}>
+                  <span>{t.uiLang}</span><em>{locale === 'zh' ? '中文' : 'English'}</em>
                 </button>
               </div>
             )}
@@ -2999,6 +3114,16 @@ function App() {
               </button>
               <button className={mdMode === 'preview' ? 'active' : ''} onClick={() => setMdMode('preview')}>
                 {t.modePreview}
+              </button>
+            </div>
+          )}
+          {isCsv && (
+            <div className="md-mode-group">
+              <button className={csvMode === 'edit' ? 'active' : ''} onClick={() => setCsvMode('edit')}>
+                {locale === 'zh' ? '源码' : 'Source'}
+              </button>
+              <button className={csvMode === 'table' ? 'active' : ''} onClick={() => setCsvMode('table')}>
+                {locale === 'zh' ? '表格' : 'Table'}
               </button>
             </div>
           )}
@@ -3212,6 +3337,112 @@ function App() {
           onNotify={notify}
           onClose={() => setShowDataTree(false)}
         />
+
+        <SessionsModal
+          open={showSessions}
+          locale={locale}
+          currentTabCount={tabs.length}
+          sessions={sessions}
+          onSaveSession={(name) => {
+            const snap: WorkspaceSession = {
+              id: `sess-${Date.now()}`,
+              name,
+              savedAt: Date.now(),
+              tabs: tabs.map((tb) => ({
+                name: tb.name,
+                path: tb.path,
+                content: tb.path ? undefined : tb.content,
+                language: tb.language,
+                encoding: tb.encoding,
+                lineEnding: tb.lineEnding,
+              })),
+            }
+            const next = [snap, ...sessions]
+            setSessions(next)
+            persistSessions(next)
+            notify(locale === 'zh' ? `已保存工作区快照「${name}」` : `Saved session "${name}"`)
+          }}
+          onRestoreSession={async (sess) => {
+            const restored: Tab[] = []
+            for (const st of sess.tabs) {
+              if (st.path) {
+                try {
+                  const opened = await openFileByPath(st.path)
+                  restored.push({
+                    id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    name: opened.name,
+                    path: opened.path,
+                    content: opened.content,
+                    dirty: false,
+                    language: detectLanguage(opened.name, opened.content),
+                    encoding: opened.encoding,
+                    lineEnding: opened.lineEnding as 'LF' | 'CRLF' | 'CR',
+                    mtime: opened.mtime,
+                    chunked: opened.chunked,
+                    totalBytes: opened.totalBytes,
+                  })
+                } catch {
+                  // skip missing files
+                }
+              } else {
+                restored.push({
+                  id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  name: st.name,
+                  content: st.content ?? '',
+                  dirty: Boolean(st.content),
+                  language: st.language,
+                  encoding: st.encoding,
+                  lineEnding: st.lineEnding,
+                })
+              }
+            }
+            if (restored.length > 0) {
+              setTabs(restored)
+              setActive(restored[0].id)
+              notify(locale === 'zh' ? `已切换到工作区「${sess.name}」` : `Restored session "${sess.name}"`)
+            }
+          }}
+          onDeleteSession={(id) => {
+            const next = sessions.filter((s) => s.id !== id)
+            setSessions(next)
+            persistSessions(next)
+          }}
+          onClose={() => setShowSessions(false)}
+        />
+
+        {replacePreview && (
+          <div className="modal-backdrop" onMouseDown={() => setReplacePreview(null)}>
+            <div className="modal-card glass-float clip-modal" onMouseDown={(e) => e.stopPropagation()}>
+              <div className="modal-title">
+                {locale === 'zh' ? '确认批量替换文件' : 'Confirm Batch Replace in Files'}
+              </div>
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                {locale === 'zh'
+                  ? `即将在 ${replacePreview.files.length} 个文件中替换共 ${replacePreview.totalHits} 处匹配（直接写入磁盘，请确认）：`
+                  : `About to replace ${replacePreview.totalHits} match(es) across ${replacePreview.files.length} file(s) on disk:`}
+              </div>
+              <div className="clip-list" style={{ maxHeight: '38vh' }}>
+                {replacePreview.files.map((f) => (
+                  <div key={f.path} className="clip-item" style={{ cursor: 'default', padding: '6px 10px' }}>
+                    <div className="clip-item-body">
+                      <div style={{ fontSize: 12.5, fontWeight: 600 }}>{f.name}</div>
+                      <div className="clip-meta">{f.path}</div>
+                    </div>
+                    <span className="clip-count-pill">{f.count}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="lg-act-btn" onClick={() => setReplacePreview(null)}>
+                  {t.cancel}
+                </button>
+                <button type="button" className="lg-act-btn primary" onClick={() => void executeReplaceInFiles()}>
+                  {locale === 'zh' ? '确认批量替换' : 'Confirm Replace'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <QuickOpenModal
           open={quickMode !== null}
@@ -3538,6 +3769,13 @@ function App() {
             rightText={diffState.rightText}
             locale={locale}
             onClose={() => setDiffState(null)}
+          />
+        ) : isCsv && csvMode === 'table' ? (
+          <CsvTableView
+            content={current.content}
+            fileName={current.name}
+            locale={locale}
+            onNotify={notify}
           />
         ) : (
           <>

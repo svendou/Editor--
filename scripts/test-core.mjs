@@ -26,6 +26,7 @@ const snippets = loadLib('snippets')
 const markdownExport = loadLib('markdownExport')
 const logFilter = loadLib('logFilter')
 const dataTree = loadLib('dataTree')
+const csvTable = loadLib('csvTable')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -283,4 +284,18 @@ test('dataTree: parses JSON/YAML/Python Dict and filters tree paths', () => {
   const rolesNode = filtered.children?.[0]?.children?.[0]
   assert.equal(rolesNode?.path, 'user.roles')
   assert.equal(dataTree.findKeyLineInText('{\n  "name": "Alice"\n}', 'name'), 2)
+})
+
+test('csvTable: parses RFC 4180 CSV/TSV, sorts numerically, and computes column stats', () => {
+  const csv = 'name,price,note\n"Apple, Red",12.5,"He said ""hi"""\nBanana,2.5,fresh\nCherry,15,sweet'
+  const parsed = csvTable.parseDelimitedTable(csv, undefined, 'items.csv')
+  assert.deepEqual(parsed.headers, ['name', 'price', 'note'])
+  assert.equal(parsed.totalRows, 3)
+  assert.equal(parsed.rows[0][0], 'Apple, Red')
+  assert.equal(parsed.rows[0][2], 'He said "hi"')
+  const sorted = csvTable.sortTableRows(parsed.rows, 1, 'asc')
+  assert.equal(sorted[0][0], 'Banana')
+  assert.equal(sorted[2][0], 'Cherry')
+  const stats = csvTable.computeColumnStats(parsed.rows, 1)
+  assert.deepEqual(stats, { count: 3, sum: 30, avg: 10, min: 2.5, max: 15 })
 })
