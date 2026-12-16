@@ -24,6 +24,8 @@ const validateSyntax = loadLib('validateSyntax')
 const searchEngine = loadLib('searchEngine')
 const snippets = loadLib('snippets')
 const markdownExport = loadLib('markdownExport')
+const logFilter = loadLib('logFilter')
+const dataTree = loadLib('dataTree')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -247,4 +249,38 @@ test('release metadata: all 6 version files are in sync', () => {
   assert.equal(tauriConf, pkg, 'tauri.conf.json version mismatch')
   assert.equal(appVer, pkg, 'src/main.tsx APP_VERSION mismatch')
   assert.equal(cask, pkg, 'Casks/editormm.rb version mismatch')
+})
+
+test('logFilter: filters regex with context lines and parses multi-color highlight rules', () => {
+  const sample = 'INFO boot\nWARN slow\nERROR db timeout\nINFO retry\nINFO ok'
+  const res = logFilter.filterLogLines(sample, 'ERROR', {
+    isRegex: true,
+    matchCase: false,
+    invert: false,
+    contextLines: 1,
+  })
+  assert.equal(res.matchCount, 1)
+  assert.deepEqual(
+    res.lines.map((l) => [l.lineNumber, l.isMatch]),
+    [
+      [2, false],
+      [3, true],
+      [4, false],
+    ]
+  )
+  const rules = logFilter.parseHighlightRules('ERROR, WARN, error, Timeout')
+  assert.equal(rules.length, 3)
+  assert.equal(rules[0].term, 'ERROR')
+})
+
+test('dataTree: parses JSON/YAML/Python Dict and filters tree paths', () => {
+  const py = "{'user': {'name': 'Alice', 'roles': ['admin', 'dev']}, 'active': True}"
+  const parsed = dataTree.parseStructuredDataTree(py, 'Python')
+  assert.equal(parsed.format, 'Python Dict')
+  assert.ok(parsed.root)
+  const filtered = dataTree.filterDataTree(parsed.root, 'admin')
+  assert.ok(filtered)
+  const rolesNode = filtered.children?.[0]?.children?.[0]
+  assert.equal(rolesNode?.path, 'user.roles')
+  assert.equal(dataTree.findKeyLineInText('{\n  "name": "Alice"\n}', 'name'), 2)
 })

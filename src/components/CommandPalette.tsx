@@ -32,12 +32,27 @@ export function CommandPalette({ open, commands, locale, onClose }: CommandPalet
   const zh = locale === 'zh'
   const [query, setQuery] = useState('')
   const [idx, setIdx] = useState(0)
+  const [recentIds, setRecentIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('editormm-recent-cmds')
+      const arr = raw ? JSON.parse(raw) : []
+      return Array.isArray(arr) ? arr.slice(0, 6) : []
+    } catch {
+      return []
+    }
+  })
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const filtered = useMemo(
-    () => commands.filter((c) => fuzzyMatch(`${c.category} ${c.label}`, query)),
-    [commands, query]
-  )
+  const filtered = useMemo(() => {
+    const matched = commands.filter((c) => fuzzyMatch(`${c.category} ${c.label}`, query))
+    if (query.trim()) return matched
+    const rank = new Map(recentIds.map((id, i) => [id, i]))
+    return [...matched].sort((a, b) => {
+      const ra = rank.has(a.id) ? rank.get(a.id)! : 999
+      const rb = rank.has(b.id) ? rank.get(b.id)! : 999
+      return ra - rb
+    })
+  }, [commands, query, recentIds])
 
   useEffect(() => {
     if (open) {
@@ -55,6 +70,13 @@ export function CommandPalette({ open, commands, locale, onClose }: CommandPalet
 
   const execute = (cmd?: PaletteCommand) => {
     if (!cmd) return
+    const nextRecent = [cmd.id, ...recentIds.filter((id) => id !== cmd.id)].slice(0, 6)
+    setRecentIds(nextRecent)
+    try {
+      localStorage.setItem('editormm-recent-cmds', JSON.stringify(nextRecent))
+    } catch {
+      // ignore
+    }
     onClose()
     cmd.run()
   }

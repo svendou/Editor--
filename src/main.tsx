@@ -24,6 +24,8 @@ import { SettingsModal, type ThemeId } from './components/SettingsModal'
 import { ShortcutsModal } from './components/ShortcutsModal'
 import { SnippetsModal } from './components/SnippetsModal'
 import { ClipboardHistoryModal } from './components/ClipboardHistoryModal'
+import { DataTreeModal } from './components/DataTreeModal'
+import { LogFilterModal } from './components/LogFilterModal'
 import { MarkdownPreview } from './components/MarkdownPreview'
 import { OutputDock } from './components/OutputDock'
 import { UpdateModal } from './components/UpdateModal'
@@ -106,7 +108,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '2.0.3'
+const APP_VERSION = '2.1.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -161,6 +163,9 @@ function App() {
   const [showMacro, setShowMacro] = useState(false)
   const [showSnippets, setShowSnippets] = useState(false)
   const [showClipHistory, setShowClipHistory] = useState(false)
+  const [showLogFilter, setShowLogFilter] = useState(false)
+  const [showDataTree, setShowDataTree] = useState(false)
+  const [editSubMenu, setEditSubMenu] = useState<'format' | 'dev' | 'lines' | 'bookmarks' | null>(null)
   const clipHistory = useClipboardHistory()
   const [keymapPreset, setKeymapPreset] = useState<'notepadpp' | 'vscode'>(() =>
     localStorage.getItem('editormm-keymap') === 'vscode' ? 'vscode' : 'notepadpp'
@@ -2220,6 +2225,8 @@ function App() {
       } else if (e.key === 'Escape') {
         if (showFind) setShowFind(false)
         if (showClipHistory) setShowClipHistory(false)
+        if (showLogFilter) setShowLogFilter(false)
+        if (showDataTree) setShowDataTree(false)
         if (showGoto) setShowGoto(false)
         if (pendingCloseId) setPendingCloseId(null)
         if (showUpdateModal && !updating) setShowUpdateModal(false)
@@ -2668,8 +2675,12 @@ function App() {
               {t.menuEdit}
             </button>
             {openMenu === 'edit' && (
-              <div className="menu-dropdown glass-float">
+              <div
+                className="menu-dropdown glass-float has-submenus"
+                onMouseLeave={() => setEditSubMenu(null)}
+              >
                 <button
+                  onMouseEnter={() => setEditSubMenu(null)}
                   onClick={() => {
                     setOpenMenu(null)
                     setShowFind(true)
@@ -2679,6 +2690,7 @@ function App() {
                   <span>{t.findReplace}</span><kbd>{mac ? '⌘F' : 'Ctrl+F'}</kbd>
                 </button>
                 <button
+                  onMouseEnter={() => setEditSubMenu(null)}
                   onClick={() => {
                     setOpenMenu(null)
                     setShowGoto(true)
@@ -2688,97 +2700,195 @@ function App() {
                 >
                   <span>{t.gotoLine}</span><kbd>{mac ? '⌘G' : 'Ctrl+G'}</kbd>
                 </button>
-                <button onClick={() => { setOpenMenu(null); setQuickMode('symbols') }}>
+                <button
+                  onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => { setOpenMenu(null); setQuickMode('symbols') }}
+                >
                   <span>{t.gotoSymbol}</span><kbd>{mac ? '⌘R' : 'Ctrl+R'}</kbd>
                 </button>
-                <button onClick={() => { setOpenMenu(null); setShowClipHistory(true) }}>
+                <button
+                  onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => { setOpenMenu(null); setShowClipHistory(true) }}
+                >
                   <span>{locale === 'zh' ? '剪贴板历史…' : 'Clipboard History…'}</span><kbd>{mac ? '⇧⌘V' : 'Ctrl+Shift+V'}</kbd>
                 </button>
+
                 <div className="pop-sep" />
-                <div className="menu-sec-lbl">{locale === 'zh' ? '格式化与转换' : 'Format & Convert'}</div>
-                <button onClick={smartFormatDocument}><span>{t.formatDoc}</span><kbd>{mac ? '⌥⇧F' : 'Alt+Shift+F'}</kbd></button>
-                <div className="pop-sep" />
-                <button onClick={() => runTool('formatJson')}><span>{t.formatJson}</span></button>
-                <button onClick={() => runTool('minifyJson')}><span>{t.minifyJson}</span></button>
-                <div className="pop-sep" />
-                <button onClick={() => runTool('formatPyDict')}><span>{t.formatPyDict}</span></button>
-                <button onClick={() => runTool('minifyPyDict')}><span>{t.minifyPyDict}</span></button>
-                <button onClick={() => runTool('pyToJson')}><span>{t.pyToJson}</span></button>
-                <button onClick={() => runTool('jsonToPy')}><span>{t.jsonToPy}</span></button>
-                <button onClick={() => runTool('jsonToYaml')}><span>{t.jsonToYaml}</span></button>
-                <button onClick={() => runTool('yamlToJson')}><span>{t.yamlToJson}</span></button>
-                <button onClick={() => runTool('formatSql')}><span>{t.formatSql}</span></button>
-                <button onClick={() => runTool('formatXml')}><span>{t.formatXml}</span></button>
-                <button onClick={() => runTool('minifyXml')}><span>{t.minifyXml}</span></button>
-                <div className="pop-sep" />
-                <div className="menu-sec-lbl">{locale === 'zh' ? '编码与开发者工具' : 'Encode & Dev Tools'}</div>
-                <button onClick={() => runDevTool('b64e')}><span>{t.b64Encode}</span></button>
-                <button onClick={() => runDevTool('b64d')}><span>{t.b64Decode}</span></button>
-                <button onClick={() => runDevTool('urle')}><span>{t.urlEncode}</span></button>
-                <button onClick={() => runDevTool('urld')}><span>{t.urlDecode}</span></button>
-                <button onClick={() => runDevTool('ts')}><span>{t.tsConvert}</span></button>
-                <button onClick={() => runDevTool('csv')}><span>{t.linesToCsv}</span></button>
-                <button onClick={() => runDevTool('sql')}><span>{t.linesToSql}</span></button>
-                <button onClick={() => runDevTool('ue')}><span>{t.unicodeEsc}</span></button>
-                <button onClick={() => runDevTool('ud')}><span>{t.unicodeUnesc}</span></button>
-                <button onClick={() => runDevTool('jesc')}><span>{t.jsonStrEsc}</span></button>
-                <button onClick={() => runDevTool('junesc')}><span>{t.jsonStrUnesc}</span></button>
-                <button onClick={() => runDevTool('jwt')}><span>{t.decodeJwt}</span></button>
-                <button onClick={() => runDevTool('case')}><span>{t.camelSnake}</span></button>
-                <button onClick={() => runDevTool('ansi')}><span>{t.stripAnsi}</span></button>
-                <button onClick={() => runDevTool('csvmd')}><span>{t.csvToMd}</span></button>
-                <button onClick={() => runDevTool('mdalign')}><span>{t.alignMdTable}</span></button>
-                <button onClick={() => runDevTool('jsonsort')}><span>{t.sortJsonKeys}</span></button>
-                <button onClick={() => runDevTool('freq')}><span>{t.countFreq}</span></button>
-                <div className="pop-sep" />
-                <button onClick={insertDateTime}><span>{t.insertDateTime}</span><kbd>F5</kbd></button>
-                <button onClick={insertUuid}><span>{t.insertUuid}</span></button>
-                <button onClick={() => void copyAsMarkdownBlock()}><span>{t.copyAsMd}</span></button>
-            {isMarkdown && (
-              <>
-                <div className="pop-sep" />
-                <button onClick={() => wrapSelectionWith('**', '**', locale === 'zh' ? '加粗文本' : 'bold')}>
-                  <span>{locale === 'zh' ? 'Markdown 加粗 (**…**)' : 'Markdown Bold (**…**)'}</span>
+
+                <button onMouseEnter={() => setEditSubMenu(null)} onClick={smartFormatDocument}>
+                  <span>{t.formatDoc}</span><kbd>{mac ? '⌥⇧F' : 'Alt+Shift+F'}</kbd>
                 </button>
-                <button onClick={() => wrapSelectionWith('`', '`', 'code')}>
-                  <span>{locale === 'zh' ? 'Markdown 行内代码 (`…`)' : 'Markdown Inline Code (`…`)'}</span>
+
+                {/* Submenu 1: Format & Convert */}
+                <div
+                  className={'menu-sub-wrap' + (editSubMenu === 'format' ? ' active' : '')}
+                  onMouseEnter={() => setEditSubMenu('format')}
+                >
+                  <button type="button" onClick={() => setEditSubMenu((v) => (v === 'format' ? null : 'format'))}>
+                    <span>{locale === 'zh' ? '格式化与转换' : 'Format & Convert'}</span>
+                    <span className="menu-sub-arrow">▸</span>
+                  </button>
+                  {editSubMenu === 'format' && (
+                    <div className="menu-submenu glass-float">
+                      <button onClick={() => runTool('formatJson')}><span>{t.formatJson}</span></button>
+                      <button onClick={() => runTool('minifyJson')}><span>{t.minifyJson}</span></button>
+                      <div className="pop-sep" />
+                      <button onClick={() => runTool('formatPyDict')}><span>{t.formatPyDict}</span></button>
+                      <button onClick={() => runTool('minifyPyDict')}><span>{t.minifyPyDict}</span></button>
+                      <button onClick={() => runTool('pyToJson')}><span>{t.pyToJson}</span></button>
+                      <button onClick={() => runTool('jsonToPy')}><span>{t.jsonToPy}</span></button>
+                      <div className="pop-sep" />
+                      <button onClick={() => runTool('jsonToYaml')}><span>{t.jsonToYaml}</span></button>
+                      <button onClick={() => runTool('yamlToJson')}><span>{t.yamlToJson}</span></button>
+                      <div className="pop-sep" />
+                      <button onClick={() => runTool('formatSql')}><span>{t.formatSql}</span></button>
+                      <button onClick={() => runTool('formatXml')}><span>{t.formatXml}</span></button>
+                      <button onClick={() => runTool('minifyXml')}><span>{t.minifyXml}</span></button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Submenu 2: Encode & Dev Tools */}
+                <div
+                  className={'menu-sub-wrap' + (editSubMenu === 'dev' ? ' active' : '')}
+                  onMouseEnter={() => setEditSubMenu('dev')}
+                >
+                  <button type="button" onClick={() => setEditSubMenu((v) => (v === 'dev' ? null : 'dev'))}>
+                    <span>{locale === 'zh' ? '编码与开发工具' : 'Encode & Dev Tools'}</span>
+                    <span className="menu-sub-arrow">▸</span>
+                  </button>
+                  {editSubMenu === 'dev' && (
+                    <div className="menu-submenu glass-float">
+                      <button onClick={() => runDevTool('b64e')}><span>{t.b64Encode}</span></button>
+                      <button onClick={() => runDevTool('b64d')}><span>{t.b64Decode}</span></button>
+                      <button onClick={() => runDevTool('urle')}><span>{t.urlEncode}</span></button>
+                      <button onClick={() => runDevTool('urld')}><span>{t.urlDecode}</span></button>
+                      <button onClick={() => runDevTool('ue')}><span>{t.unicodeEsc}</span></button>
+                      <button onClick={() => runDevTool('ud')}><span>{t.unicodeUnesc}</span></button>
+                      <button onClick={() => runDevTool('jesc')}><span>{t.jsonStrEsc}</span></button>
+                      <button onClick={() => runDevTool('junesc')}><span>{t.jsonStrUnesc}</span></button>
+                      <div className="pop-sep" />
+                      <button onClick={() => runDevTool('jwt')}><span>{t.decodeJwt}</span></button>
+                      <button onClick={() => runDevTool('ts')}><span>{t.tsConvert}</span></button>
+                      <button onClick={() => runDevTool('case')}><span>{t.camelSnake}</span></button>
+                      <button onClick={() => runDevTool('ansi')}><span>{t.stripAnsi}</span></button>
+                      <div className="pop-sep" />
+                      <button onClick={() => runDevTool('csv')}><span>{t.linesToCsv}</span></button>
+                      <button onClick={() => runDevTool('sql')}><span>{t.linesToSql}</span></button>
+                      <button onClick={() => runDevTool('csvmd')}><span>{t.csvToMd}</span></button>
+                      <button onClick={() => runDevTool('mdalign')}><span>{t.alignMdTable}</span></button>
+                      <button onClick={() => runDevTool('jsonsort')}><span>{t.sortJsonKeys}</span></button>
+                      <button onClick={() => runDevTool('freq')}><span>{t.countFreq}</span></button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Submenu 3: Lines & Case */}
+                <div
+                  className={'menu-sub-wrap' + (editSubMenu === 'lines' ? ' active' : '')}
+                  onMouseEnter={() => setEditSubMenu('lines')}
+                >
+                  <button type="button" onClick={() => setEditSubMenu((v) => (v === 'lines' ? null : 'lines'))}>
+                    <span>{locale === 'zh' ? '行处理与大小写' : 'Lines & Case'}</span>
+                    <span className="menu-sub-arrow">▸</span>
+                  </button>
+                  {editSubMenu === 'lines' && (
+                    <div className="menu-submenu glass-float">
+                      <button onClick={() => { setOpenMenu(null); setShowLineTools(true) }}>
+                        <span>{t.lineTools}</span><kbd>{mac ? '⇧⌘L' : 'Ctrl+Shift+L'}</kbd>
+                      </button>
+                      <div className="pop-sep" />
+                      <button onClick={() => runTool('sort')}><span>{t.sortLines}</span></button>
+                      <button onClick={() => runTool('dedupe')}><span>{t.dedupeLines}</span></button>
+                      <button onClick={() => runTool('removeEmpty')}><span>{t.removeEmpty}</span></button>
+                      <button onClick={() => runTool('trim')}><span>{t.trimSpaces}</span></button>
+                      <div className="pop-sep" />
+                      <button onClick={() => runTool('upper')}><span>{t.upper}</span></button>
+                      <button onClick={() => runTool('lower')}><span>{t.lower}</span></button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Submenu 4: Bookmarks & Insert */}
+                <div
+                  className={'menu-sub-wrap' + (editSubMenu === 'bookmarks' ? ' active' : '')}
+                  onMouseEnter={() => setEditSubMenu('bookmarks')}
+                >
+                  <button type="button" onClick={() => setEditSubMenu((v) => (v === 'bookmarks' ? null : 'bookmarks'))}>
+                    <span>{locale === 'zh' ? '书签与插入' : 'Bookmarks & Insert'}</span>
+                    <span className="menu-sub-arrow">▸</span>
+                  </button>
+                  {editSubMenu === 'bookmarks' && (
+                    <div className="menu-submenu glass-float">
+                      <button onClick={() => { setOpenMenu(null); toggleBookmarkAtLine(cursor.line) }}>
+                        <span>{t.toggleBookmark}</span><kbd>{mac ? '⌘F2' : 'Ctrl+F2'}</kbd>
+                      </button>
+                      <button onClick={() => { setOpenMenu(null); jumpBookmark(1) }}>
+                        <span>{t.nextBookmark}</span><kbd>F2</kbd>
+                      </button>
+                      <button onClick={() => void copyBookmarkedLines()}><span>{t.copyBookmarks}</span></button>
+                      <button onClick={deleteBookmarkedLines}><span>{t.deleteBookmarks}</span></button>
+                      <button onClick={clearBookmarks}><span>{t.clearBookmarks}</span></button>
+                      <div className="pop-sep" />
+                      <button onClick={insertDateTime}><span>{t.insertDateTime}</span><kbd>F5</kbd></button>
+                      <button onClick={insertUuid}><span>{t.insertUuid}</span></button>
+                      <button onClick={() => void copyAsMarkdownBlock()}><span>{t.copyAsMd}</span></button>
+                      {isMarkdown && (
+                        <>
+                          <div className="pop-sep" />
+                          <button onClick={() => wrapSelectionWith('**', '**', locale === 'zh' ? '加粗文本' : 'bold')}>
+                            <span>{locale === 'zh' ? 'Markdown 加粗 (**…**)' : 'Markdown Bold (**…**)'}</span>
+                          </button>
+                          <button onClick={() => wrapSelectionWith('`', '`', 'code')}>
+                            <span>{locale === 'zh' ? 'Markdown 行内代码 (`…`)' : 'Markdown Inline Code (`…`)'}</span>
+                          </button>
+                          <button
+                            onClick={() => {
+                              setOpenMenu(null)
+                              insertTextAtCursor('| Col 1 | Col 2 | Col 3 |\n| :--- | :--- | :--- |\n|  |  |  |\n')
+                            }}
+                          >
+                            <span>{locale === 'zh' ? '插入 Markdown 表格' : 'Insert Markdown Table'}</span>
+                          </button>
+                          <button onClick={insertMarkdownToc}><span>{t.insertToc}</span></button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="pop-sep" />
+
+                <button
+                  onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => { setOpenMenu(null); setShowLogFilter(true) }}
+                >
+                  <span>{locale === 'zh' ? '日志过滤与多色高亮…' : 'Log Filter & Highlight…'}</span>
                 </button>
                 <button
-                  onClick={() => {
-                    setCtxMenu(null)
-                    insertTextAtCursor('| Col 1 | Col 2 | Col 3 |\n| :--- | :--- | :--- |\n|  |  |  |\n')
-                  }}
+                  onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => { setOpenMenu(null); setShowDataTree(true) }}
                 >
-                  <span>{locale === 'zh' ? '插入 Markdown 表格' : 'Insert Markdown Table'}</span>
+                  <span>{locale === 'zh' ? 'JSON / YAML / Dict 树形结构…' : 'Structured Data Tree…'}</span>
                 </button>
-              </>
-            )}
-                {isMarkdown && (
-                  <button onClick={insertMarkdownToc}><span>{t.insertToc}</span></button>
-                )}
-                <div className="pop-sep" />
-                <div className="menu-sec-lbl">{locale === 'zh' ? '行处理与书签' : 'Lines & Bookmarks'}</div>
-                <button onClick={() => { setOpenMenu(null); setShowLineTools(true) }}><span>{t.lineTools}</span><kbd>{mac ? '⇧⌘L' : 'Ctrl+Shift+L'}</kbd></button>
-                <button onClick={() => { setOpenMenu(null); setShowMacro(true) }}><span>{t.macroStudio}</span></button>
-                <button onClick={() => { setOpenMenu(null); setShowSnippets(true) }}><span>{t.snippetsStudio}</span></button>
-                <button onClick={() => void handleRunScript()}><span>{t.runScriptCmd}</span><kbd>F6</kbd></button>
-                <button onClick={() => runTool('sort')}><span>{t.sortLines}</span></button>
-                <button onClick={() => runTool('dedupe')}><span>{t.dedupeLines}</span></button>
-                <button onClick={() => runTool('removeEmpty')}><span>{t.removeEmpty}</span></button>
-                <button onClick={() => runTool('trim')}><span>{t.trimSpaces}</span></button>
-                <div className="pop-sep" />
-                <button onClick={() => runTool('upper')}><span>{t.upper}</span></button>
-                <button onClick={() => runTool('lower')}><span>{t.lower}</span></button>
-                <div className="pop-sep" />
-                <button onClick={() => { setOpenMenu(null); toggleBookmarkAtLine(cursor.line) }}>
-                  <span>{t.toggleBookmark}</span><kbd>{mac ? '⌘F2' : 'Ctrl+F2'}</kbd>
+                <button
+                  onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => { setOpenMenu(null); setShowMacro(true) }}
+                >
+                  <span>{t.macroStudio}</span>
                 </button>
-                <button onClick={() => { setOpenMenu(null); jumpBookmark(1) }}>
-                  <span>{t.nextBookmark}</span><kbd>F2</kbd>
+                <button
+                  onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => { setOpenMenu(null); setShowSnippets(true) }}
+                >
+                  <span>{t.snippetsStudio}</span>
                 </button>
-                <button onClick={() => void copyBookmarkedLines()}><span>{t.copyBookmarks}</span></button>
-                <button onClick={deleteBookmarkedLines}><span>{t.deleteBookmarks}</span></button>
-                <button onClick={clearBookmarks}><span>{t.clearBookmarks}</span></button>
+                <button
+                  onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => void handleRunScript()}
+                >
+                  <span>{t.runScriptCmd}</span><kbd>F6</kbd>
+                </button>
               </div>
             )}
           </div>
@@ -3068,6 +3178,39 @@ function App() {
           onRemove={clipHistory.remove}
           onClearUnpinned={clipHistory.clearUnpinned}
           onClose={() => setShowClipHistory(false)}
+        />
+
+        <LogFilterModal
+          open={showLogFilter}
+          locale={locale}
+          content={current.content}
+          docName={current.name}
+          onJumpLine={(line) => setGotoLine({ line, seq: Date.now() })}
+          onExportTab={(title, text) => {
+            const nt: Tab = {
+              id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              name: title,
+              content: text,
+              dirty: true,
+              language: 'Log',
+              encoding: 'UTF-8',
+              lineEnding: 'LF',
+            }
+            setTabs((prev) => [...prev, nt])
+            setActive(nt.id)
+          }}
+          onNotify={notify}
+          onClose={() => setShowLogFilter(false)}
+        />
+
+        <DataTreeModal
+          open={showDataTree}
+          locale={locale}
+          content={current.content}
+          language={current.language}
+          onJumpLine={(line) => setGotoLine({ line, seq: Date.now() })}
+          onNotify={notify}
+          onClose={() => setShowDataTree(false)}
         />
 
         <QuickOpenModal
