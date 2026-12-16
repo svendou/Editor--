@@ -1,7 +1,7 @@
 import React from 'react'
 import { X } from 'lucide-react'
 import type { ScriptRunResult } from '../lib/tauri'
-import type { SearchResultEntry } from '../types/editor'
+import type { SearchResultEntry } from '../lib/searchEngine'
 
 interface OutputDockProps {
   locale: 'zh' | 'en'
