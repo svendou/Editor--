@@ -4006,3 +4006,132 @@ input[type='number']::-webkit-outer-spin-button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+
+/* v1.5.0: Macro & Text Pipeline Studio */
+.macro-modal {
+  width: min(560px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.macro-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.macro-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px 2px 9px;
+  border-radius: 999px;
+  background: var(--glass-pill);
+  border: 1px solid var(--border-hairline);
+}
+
+.macro-preset-load {
+  font-size: 11px;
+  color: var(--text-main);
+}
+
+.macro-preset-load:hover {
+  color: var(--accent);
+}
+
+.macro-steps-list {
+  max-height: 190px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.app:not(.dark) .macro-steps-list {
+  background: rgba(15, 23, 42, 0.03);
+}
+
+.macro-step-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--glass-pill);
+  border: 1px solid var(--border-hairline);
+  font-size: 12px;
+}
+
+.macro-step-idx {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.macro-step-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.macro-step-args {
+  display: flex;
+  gap: 5px;
+}
+
+.macro-step-args input {
+  width: 96px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-hairline);
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--text-main);
+  font-size: 11px;
+  outline: none;
+}
+
+.macro-add-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.macro-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.macro-repeat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.macro-repeat input {
+  width: 42px;
+  height: 26px;
+  text-align: center;
+  border-radius: 7px;
+  border: 1px solid var(--border-hairline);
+  background: var(--glass-pill);
+  color: var(--text-main);
+  font-size: 12px;
+}

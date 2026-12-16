@@ -18,6 +18,7 @@ import { CommandPalette, type PaletteCommand } from './components/CommandPalette
 import { DiffView } from './components/DiffView'
 import { FileTree } from './components/FileTree'
 import { LineToolsModal } from './components/LineToolsModal'
+import { MacroModal, runMacroSteps, type MacroStep } from './components/MacroModal'
 import { QuickOpenModal, type QuickItem } from './components/QuickOpenModal'
 import { SettingsModal, type ThemeId } from './components/SettingsModal'
 import { ShortcutsModal } from './components/ShortcutsModal'
@@ -298,6 +299,7 @@ function App() {
   })
   const [showStats, setShowStats] = useState(false)
   const [showLineTools, setShowLineTools] = useState(false)
+  const [showMacro, setShowMacro] = useState(false)
   const [showHex, setShowHex] = useState(false)
   const [docHashes, setDocHashes] = useState<{ sha256: string; sha1: string } | null>(null)
   const [syntaxIssue, setSyntaxIssue] = useState<SyntaxIssue | null>(null)
@@ -1369,6 +1371,25 @@ function App() {
     [current.content, current.lineEnding, locale, notify, updateCurrent]
   )
 
+  const handleRunMacro = useCallback(
+    (steps: MacroStep[], repeat: number) => {
+      try {
+        const hasSel = cursor.selTo > cursor.selFrom
+        const target = hasSel ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content
+        const out = runMacroSteps(target, steps, repeat)
+        const next = hasSel
+          ? current.content.slice(0, cursor.selFrom) + out + current.content.slice(cursor.selTo)
+          : out
+        updateCurrent({ content: next, dirty: true })
+        setShowMacro(false)
+        notify(t.macroDone)
+      } catch (err) {
+        notify(err instanceof Error ? err.message : String(err))
+      }
+    },
+    [current.content, cursor.selFrom, cursor.selTo, notify, t.macroDone, updateCurrent]
+  )
+
   const runTool = useCallback(
     (
       action:
@@ -2438,6 +2459,7 @@ function App() {
       { id: 'json2yaml', category: t.menuEdit, label: t.jsonToYaml, run: () => runTool('jsonToYaml') },
       { id: 'yaml2json', category: t.menuEdit, label: t.yamlToJson, run: () => runTool('yamlToJson') },
       { id: 'linetools', category: t.menuEdit, label: t.lineTools, shortcut: mac ? '⇧⌘L' : 'Ctrl+Shift+L', run: () => setShowLineTools(true) },
+      { id: 'macro', category: t.menuEdit, label: t.macroStudio, run: () => setShowMacro(true) },
       { id: 'sort', category: t.menuEdit, label: t.sortLines, run: () => runTool('sort') },
       { id: 'dedupe', category: t.menuEdit, label: t.dedupeLines, run: () => runTool('dedupe') },
       { id: 'remempty', category: t.menuEdit, label: t.removeEmpty, run: () => runTool('removeEmpty') },
@@ -2836,6 +2858,7 @@ function App() {
                 <div className="pop-sep" />
                 <div className="menu-sec-lbl">{locale === 'zh' ? '行处理与书签' : 'Lines & Bookmarks'}</div>
                 <button onClick={() => { setOpenMenu(null); setShowLineTools(true) }}><span>{t.lineTools}</span><kbd>{mac ? '⇧⌘L' : 'Ctrl+Shift+L'}</kbd></button>
+                <button onClick={() => { setOpenMenu(null); setShowMacro(true) }}><span>{t.macroStudio}</span></button>
                 <button onClick={() => runTool('sort')}><span>{t.sortLines}</span></button>
                 <button onClick={() => runTool('dedupe')}><span>{t.dedupeLines}</span></button>
                 <button onClick={() => runTool('removeEmpty')}><span>{t.removeEmpty}</span></button>
@@ -3112,6 +3135,13 @@ function App() {
           onExtractMatches={handleExtractMatches}
           onWrapLines={handleWrapLines}
           onQuickLineOp={handleQuickLineOp}
+        />
+
+        <MacroModal
+          open={showMacro}
+          locale={locale}
+          onClose={() => setShowMacro(false)}
+          onExecute={handleRunMacro}
         />
 
         <QuickOpenModal
