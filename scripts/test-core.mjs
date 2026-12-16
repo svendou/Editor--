@@ -35,6 +35,7 @@ const templates = loadLib('templates')
 const userScripts = loadLib('userScripts')
 const cronParser = loadLib('cronParser')
 const externalTools = loadLib('externalTools')
+const codeCard = loadLib('codeCard')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -432,4 +433,15 @@ test('externalTools: expands {{file}}, {{dir}}, and {{name}} placeholders', () =
     name: 'a.ts',
   })
   assert.equal(out, 'git diff "/repo/a.ts" in /repo (a.ts)')
+})
+
+test('codeCard: renders SVG card and masks sensitive credentials', () => {
+  const svg = codeCard.renderCodeCardSvg('const x = 1 < 2;', 'demo.ts')
+  assert.match(svg, /^<svg /)
+  assert.match(svg, /1 &lt; 2;/)
+  const env = 'DB_PASSWORD=supersecret123\nAuthorization: Bearer abcdef1234567890\nKEY=sk-1234567890abcdef'
+  const masked = codeCard.maskSensitiveText(env)
+  assert.equal(masked.count, 3)
+  assert.equal(masked.masked.includes('supersecret123'), false)
+  assert.equal(masked.masked.includes('abcdef1234567890'), false)
 })

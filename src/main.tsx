@@ -35,6 +35,7 @@ import { ThemeStudioModal } from './components/ThemeStudioModal'
 import { UserScriptsModal } from './components/UserScriptsModal'
 import { CronModal } from './components/CronModal'
 import { ExternalToolsModal } from './components/ExternalToolsModal'
+import { maskSensitiveText, renderCodeCardSvg } from './lib/codeCard'
 import { applyCustomThemeToDom, loadCustomTheme, saveCustomTheme, type CustomThemeConfig } from './lib/themeEngine'
 import { toggleMarkdownCheckboxAt } from './lib/docHealth'
 import { FILE_TEMPLATES } from './lib/templates'
@@ -121,7 +122,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '3.2.0'
+const APP_VERSION = '3.3.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -2790,6 +2791,20 @@ function App() {
                 {isMarkdown && (
                   <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => void handleExportHtml()}><span>{t.exportHtml}</span></button>
                 )}
+                <button
+                  onMouseEnter={() => setFileSubMenu(null)}
+                  onClick={async () => {
+                    setOpenMenu(null)
+                    const snippet = cursor.selected > 0 && cursor.selTo > cursor.selFrom
+                      ? current.content.slice(cursor.selFrom, cursor.selTo)
+                      : current.content
+                    const svg = renderCodeCardSvg(snippet, current.name)
+                    const saved = await saveFileAs(current.name.replace(/\.[^.]+$/, '') + '-card.svg', svg, 'UTF-8')
+                    if (saved) notify(locale === 'zh' ? `已导出代码卡片：${saved.name}` : `Exported SVG card: ${saved.name}`)
+                  }}
+                >
+                  <span>{locale === 'zh' ? '导出代码卡片 (SVG)…' : 'Export Code Card (SVG)…'}</span>
+                </button>
                 <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => { setOpenMenu(null); window.print() }}><span>{t.printDoc}</span></button>
                 <div className="pop-sep" />
                 <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => requestCloseTab(current.id)}><span>{t.closeTab}</span><kbd>{mac ? '⌘W' : 'Ctrl+W'}</kbd></button>
@@ -2910,6 +2925,27 @@ function App() {
                       <button onClick={() => runDevTool('mdalign')}><span>{t.alignMdTable}</span></button>
                       <button onClick={() => runDevTool('jsonsort')}><span>{t.sortJsonKeys}</span></button>
                       <button onClick={() => runDevTool('freq')}><span>{t.countFreq}</span></button>
+                      <div className="pop-sep" />
+                      <button
+                        onClick={() => {
+                          setOpenMenu(null)
+                          const res = maskSensitiveText(current.content)
+                          const nt: Tab = {
+                            id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                            name: `${current.name}.masked`,
+                            content: res.masked,
+                            dirty: true,
+                            language: current.language,
+                            encoding: 'UTF-8',
+                            lineEnding: current.lineEnding,
+                          }
+                          setTabs((prev) => [...prev, nt])
+                          setActive(nt.id)
+                          notify(locale === 'zh' ? `已脱敏 ${res.count} 处敏感信息（已在新标签打开）` : `Masked ${res.count} secret(s) in new tab`)
+                        }}
+                      >
+                        <span>{locale === 'zh' ? '敏感信息脱敏（安全副本）' : 'Mask Secrets (Safe Copy)'}</span>
+                      </button>
                     </div>
                   )}
                 </div>
