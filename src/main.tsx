@@ -67,6 +67,9 @@ import {
   getStartupFiles,
   gitShowHead,
   gitWorkspaceStatus,
+  runScript,
+  saveBinaryAsset,
+  type ScriptRunResult,
   type GitStatusInfo,
   isMacOS,
   isTauri,
@@ -210,6 +213,7 @@ function App() {
     try { return JSON.parse(localStorage.getItem('editormm-rep-hist') || '[]') } catch { return [] }
   })
   const [searchResults, setSearchResults] = useState<{ title: string; items: SearchResultEntry[] } | null>(null)
+  const [scriptOutput, setScriptOutput] = useState<{ title: string; running: boolean; res?: ScriptRunResult; error?: string } | null>(null)
   useEffect(() => {
     setResultsLimit(300)
   }, [searchResults])
@@ -1234,6 +1238,29 @@ function App() {
     [current.content, cursor.selFrom, cursor.selTo, notify, t.macroDone, updateCurrent]
   )
 
+  const handleRunScript = useCallback(async () => {
+    setOpenMenu(null)
+    if (!isTauri()) {
+      notify(locale === 'zh' ? '仅桌面版支持运行本地脚本' : 'Script execution requires desktop app')
+      return
+    }
+    const lang = current.language
+    const cwd = current.path
+      ? current.path.slice(0, Math.max(current.path.lastIndexOf('/'), current.path.lastIndexOf('\\')))
+      : workspaceDir || undefined
+    setScriptOutput({ title: `${current.name} (${lang})`, running: true })
+    try {
+      const res = await runScript(lang, current.content, cwd)
+      setScriptOutput({ title: `${current.name} (${res.runner})`, running: false, res })
+    } catch (err) {
+      setScriptOutput({
+        title: `${current.name} (${lang})`,
+        running: false,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }, [current.content, current.language, current.name, current.path, locale, notify, workspaceDir])
+
   const runTool = useCallback(
     (
       action:
@@ -1946,6 +1973,12 @@ function App() {
         return
       }
 
+      if (e.key === 'F6') {
+        e.preventDefault()
+        void handleRunScript()
+        return
+      }
+
       if (e.key === 'F11') {
         e.preventDefault()
         setZenMode((v) => !v)
@@ -2114,6 +2147,7 @@ function App() {
     handleOpenFile,
     handleSave,
     handleSaveAll,
+    handleRunScript,
     insertDateTime,
     handleSaveAs,
     ctxMenu,
@@ -2304,6 +2338,7 @@ function App() {
       { id: 'yaml2json', category: t.menuEdit, label: t.yamlToJson, run: () => runTool('yamlToJson') },
       { id: 'linetools', category: t.menuEdit, label: t.lineTools, shortcut: mac ? '⇧⌘L' : 'Ctrl+Shift+L', run: () => setShowLineTools(true) },
       { id: 'macro', category: t.menuEdit, label: t.macroStudio, run: () => setShowMacro(true) },
+      { id: 'runscript', category: t.menuEdit, label: t.runScriptCmd, shortcut: 'F6', run: () => void handleRunScript() },
       { id: 'sort', category: t.menuEdit, label: t.sortLines, run: () => runTool('sort') },
       { id: 'dedupe', category: t.menuEdit, label: t.dedupeLines, run: () => runTool('dedupe') },
       { id: 'remempty', category: t.menuEdit, label: t.removeEmpty, run: () => runTool('removeEmpty') },
@@ -2377,6 +2412,7 @@ function App() {
       handleDiffWithClipboard,
       handleDiffWithDisk,
       handleDiffWithGitHead,
+      handleRunScript,
       handleDiffWithOtherTab,
       handleExportHtml,
       handleOpenFile,
@@ -3376,6 +3412,55 @@ function App() {
         )}
       </main>
       </div>
+
+      {scriptOutput && (
+        <section className="results-dock script-dock">
+          <div className="results-dock-head">
+            <span>
+              {scriptOutput.title}
+              {scriptOutput.running && (locale === 'zh' ? ' — 运行中…' : ' — Running…')}
+              {scriptOutput.res && (
+                <em className={'script-exit ' + (scriptOutput.res.exitCode === 0 ? 'ok' : 'fail')}>
+                  exit {scriptOutput.res.exitCode} · {scriptOutput.res.durationMs}ms
+                </em>
+              )}
+            </span>
+            <div className="results-dock-actions">
+              {scriptOutput.res && (
+                <button
+                  type="button"
+                  className="mini-action"
+                  onClick={async () => {
+                    const out = [scriptOutput.res?.stdout, scriptOutput.res?.stderr].filter(Boolean).join('\n')
+                    await navigator.clipboard.writeText(out)
+                    notify(locale === 'zh' ? '已复制运行输出' : 'Copied output')
+                  }}
+                >
+                  {locale === 'zh' ? '复制输出' : 'Copy'}
+                </button>
+              )}
+              <button type="button" className="mini-btn" onClick={() => setScriptOutput(null)}>
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+          <pre className="script-output-body">
+            {scriptOutput.running
+              ? locale === 'zh' ? '正在执行脚本…' : 'Executing script…'
+              : scriptOutput.error
+                ? <span className="script-err">{scriptOutput.error}</span>
+                : (
+                  <>
+                    {scriptOutput.res?.stdout}
+                    {scriptOutput.res?.stderr && <span className="script-err">{scriptOutput.res.stderr}</span>}
+                    {!scriptOutput.res?.stdout && !scriptOutput.res?.stderr && (
+                      <span className="script-empty">{locale === 'zh' ? '(无标准输出)' : '(no output)'}</span>
+                    )}
+                  </>
+                )}
+          </pre>
+        </section>
+      )}
 
       {searchResults && (
         <section className="results-dock" style={{ height: resultsHeight }}>

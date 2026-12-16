@@ -300,3 +300,25 @@ export async function gitWorkspaceStatus(dir: string): Promise<GitStatusInfo> {
 export async function gitShowHead(filePath: string): Promise<string> {
   return tauriInvoke<string>('git_show_head', { filePath })
 }
+
+
+export interface ScriptRunResult {
+  stdout: string
+  stderr: string
+  exitCode: number
+  durationMs: number
+  runner: string
+}
+
+export async function runScript(language: string, code: string, cwd?: string): Promise<ScriptRunResult> {
+  return tauriInvoke<ScriptRunResult>('run_script', { language, code, cwd })
+}
+
+export async function saveBinaryAsset(
+  baseDir: string,
+  relDir: string,
+  fileName: string,
+  base64Data: string
+): Promise<string> {
+  return tauriInvoke<string>('save_binary_asset', { baseDir, relDir, fileName, base64Data })
+}

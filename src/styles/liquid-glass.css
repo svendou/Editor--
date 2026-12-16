@@ -4154,3 +4154,49 @@ input[type='number']::-webkit-outer-spin-button {
 .md-preview-bar .md-meta-pill {
   margin-bottom: 0;
 }
+
+
+/* v1.6.0: Lightweight Script Output Dock */
+.script-dock {
+  height: 185px;
+}
+
+.script-exit {
+  font-style: normal;
+  font-size: 10.5px;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-family: var(--mono-font);
+}
+
+.script-exit.ok {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.script-exit.fail {
+  color: #fb7185;
+  background: rgba(244, 63, 94, 0.14);
+}
+
+.script-output-body {
+  flex: 1;
+  margin: 0;
+  padding: 8px 14px;
+  overflow: auto;
+  font-family: var(--mono-font);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-main);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.script-err {
+  color: #fb7185;
+}
+
+.script-empty {
+  color: var(--text-muted);
+}
