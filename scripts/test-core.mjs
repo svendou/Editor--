@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { existsSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+writeFileSync(resolve('.test-dist', 'package.json'), '{"type":"commonjs"}\n')
 const require = createRequire(import.meta.url)
 
 function loadLib(name) {

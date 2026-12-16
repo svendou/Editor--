@@ -3176,9 +3176,14 @@ button:focus-visible {
 
 
 /* === Phase 1 (v1.2.0): Modern macOS Liquid Glass Find Dialog === */
+@keyframes lgFadeOnly {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 .lg-find-dialog {
   position: fixed;
-  top: 52px;
+  top: 78px;
   right: 22px;
   width: min(580px, calc(100vw - 32px));
   border-radius: 16px;
@@ -3186,6 +3191,7 @@ button:focus-visible {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  animation: lgFadeOnly 120ms ease;
   transition: opacity 180ms ease;
 }
 
