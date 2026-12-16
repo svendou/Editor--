@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { basicSetup } from 'codemirror'
-import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, crosshairCursor, highlightWhitespace, keymap, rectangularSelection, type Command } from '@codemirror/view'
+import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType, crosshairCursor, highlightWhitespace, keymap, rectangularSelection, type Command } from '@codemirror/view'
 import {
   Compartment,
   EditorSelection,
@@ -43,6 +43,7 @@ interface CodeEditorProps {
   useTabs: boolean
   showWhitespace?: boolean
   readOnly?: boolean
+  showMinimap?: boolean
   gotoLine: { line: number; seq: number } | null
   selectionRange: { from: number; to: number } | null
   searchHighlights: SearchHighlightPayload | null
@@ -171,6 +172,110 @@ const indentGuidesPlugin = ViewPlugin.fromClass(
           }
           pos = line.to + 1
         }
+      }
+      return builder.finish()
+    }
+  },
+  { decorations: (v) => v.decorations }
+)
+
+// Rainbow Brackets (4 harmonious depths, viewport-only <0.2ms)
+const rbMarks = [
+  Decoration.mark({ class: 'cm-rb-0' }),
+  Decoration.mark({ class: 'cm-rb-1' }),
+  Decoration.mark({ class: 'cm-rb-2' }),
+  Decoration.mark({ class: 'cm-rb-3' }),
+]
+
+const rainbowBracketsPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet
+    constructor(view: EditorView) {
+      this.decorations = this.build(view)
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.viewportChanged) {
+        this.decorations = this.build(update.view)
+      }
+    }
+    build(view: EditorView): DecorationSet {
+      const builder = new RangeSetBuilder<Decoration>()
+      let depth = 0
+      for (const { from, to } of view.visibleRanges) {
+        const text = view.state.sliceDoc(from, to)
+        let inStr: string | null = null
+        for (let i = 0; i < text.length; i += 1) {
+          const ch = text[i]
+          if (inStr) {
+            if (ch === '\\') { i += 1; continue }
+            if (ch === inStr || ch === '\n') inStr = null
+            continue
+          }
+          if (ch === '"' || ch === "'" || ch === '`') {
+            inStr = ch
+            continue
+          }
+          if (ch === '(' || ch === '[' || ch === '{') {
+            builder.add(from + i, from + i + 1, rbMarks[depth % 4])
+            depth += 1
+          } else if (ch === ')' || ch === ']' || ch === '}') {
+            depth = Math.max(0, depth - 1)
+            builder.add(from + i, from + i + 1, rbMarks[depth % 4])
+          }
+        }
+      }
+      return builder.finish()
+    }
+  },
+  { decorations: (v) => v.decorations }
+)
+
+// Inline Color Swatches for #RGB / #RRGGBB / rgb(r,g,b) literals
+class ColorSwatchWidget extends WidgetType {
+  readonly color: string
+  constructor(color: string) {
+    super()
+    this.color = color
+  }
+  eq(other: ColorSwatchWidget) {
+    return other.color === this.color
+  }
+  toDOM() {
+    const span = document.createElement('span')
+    span.className = 'cm-color-swatch'
+    span.style.backgroundColor = this.color
+    span.title = this.color
+    return span
+  }
+}
+
+const COLOR_RE = /(?:#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\))/g
+
+const colorSwatchPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet
+    constructor(view: EditorView) {
+      this.decorations = this.build(view)
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.viewportChanged) {
+        this.decorations = this.build(update.view)
+      }
+    }
+    build(view: EditorView): DecorationSet {
+      const builder = new RangeSetBuilder<Decoration>()
+      let count = 0
+      for (const { from, to } of view.visibleRanges) {
+        const chunk = view.state.sliceDoc(from, to)
+        COLOR_RE.lastIndex = 0
+        let m: RegExpExecArray | null
+        while ((m = COLOR_RE.exec(chunk)) !== null) {
+          const pos = from + m.index
+          builder.add(pos, pos, Decoration.widget({ widget: new ColorSwatchWidget(m[0]), side: -1 }))
+          count += 1
+          if (count >= 120) break
+        }
+        if (count >= 120) break
       }
       return builder.finish()
     }
@@ -449,6 +554,20 @@ function createThemeExtension(
         '.cm-indent-guide': {
           boxShadow: dark ? 'inset 1px 0 0 rgba(255, 255, 255, 0.085)' : 'inset 1px 0 0 rgba(15, 23, 42, 0.085)',
         },
+        '.cm-rb-0': { color: dark ? '#38bdf8' : '#2563eb' },
+        '.cm-rb-1': { color: dark ? '#fbbf24' : '#d97706' },
+        '.cm-rb-2': { color: dark ? '#c084fc' : '#7c3aed' },
+        '.cm-rb-3': { color: dark ? '#34d399' : '#059669' },
+        '.cm-color-swatch': {
+          display: 'inline-block',
+          width: '9px',
+          height: '9px',
+          borderRadius: '3px',
+          marginRight: '4px',
+          verticalAlign: 'middle',
+          border: dark ? '1px solid rgba(255,255,255,0.28)' : '1px solid rgba(15,23,42,0.22)',
+          boxShadow: '0 1px 2px rgba(0,0,0,0.2)',
+        },
       },
       { dark }
     ),
@@ -469,6 +588,7 @@ export function CodeEditor({
   useTabs,
   showWhitespace = false,
   readOnly = false,
+  showMinimap = false,
   gotoLine,
   selectionRange,
   searchHighlights,
@@ -534,6 +654,8 @@ export function CodeEditor({
       bookmarkField,
       selectionMatchPlugin,
       indentGuidesPlugin,
+      rainbowBracketsPlugin,
+      colorSwatchPlugin,
       langComp.current.of(getLanguageExtension(language)),
       themeComp.current.of(createThemeExtension(dark, fontSize, fontFamily, lineHeight)),
       wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),
@@ -791,5 +913,57 @@ export function CodeEditor({
     })
   }, [selectionRange])
 
-  return <div ref={hostRef} className="cm-host" />
+  const minimapRef = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    if (!showMinimap) return
+    const canvas = minimapRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    const w = 84
+    const h = canvas.clientHeight || 500
+    canvas.width = w
+    canvas.height = h
+    ctx.clearRect(0, 0, w, h)
+
+    const lines = value.split(/\r?\n/)
+    const total = Math.max(1, lines.length)
+    const maxSample = Math.min(total, Math.floor(h / 2))
+    const step = total / maxSample
+
+    ctx.fillStyle = dark ? 'rgba(203, 213, 225, 0.32)' : 'rgba(51, 65, 85, 0.28)'
+    for (let i = 0; i < maxSample; i += 1) {
+      const ln = lines[Math.floor(i * step)] ?? ''
+      if (!ln.trim()) continue
+      const indent = (ln.match(/^[ \t]*/) || [''])[0].length
+      const contentLen = Math.min(72, Math.max(4, ln.trim().length * 0.72))
+      const x = Math.min(36, 4 + indent * 1.2)
+      ctx.fillRect(x, i * 2 + 2, Math.min(w - x - 4, contentLen), 1.3)
+    }
+  }, [dark, showMinimap, value])
+
+  const seekMinimap = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const view = viewRef.current
+    const canvas = minimapRef.current
+    if (!view || !canvas) return
+    const rect = canvas.getBoundingClientRect()
+    const ratio = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)))
+    const scroller = view.scrollDOM
+    scroller.scrollTop = ratio * Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+  }
+
+  return (
+    <div className="editor-pane-shell">
+      <div ref={hostRef} className="cm-host" />
+      {showMinimap && (
+        <canvas
+          ref={minimapRef}
+          className="editor-minimap"
+          onMouseDown={(e) => seekMinimap(e)}
+          onMouseMove={(e) => { if (e.buttons === 1) seekMinimap(e) }}
+        />
+      )}
+    </div>
+  )
 }

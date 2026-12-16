@@ -304,6 +304,7 @@ function App() {
   const [showPalette, setShowPalette] = useState(false)
   const [showIndentMenu, setShowIndentMenu] = useState(false)
   const [showWhitespace, setShowWhitespace] = useState(() => localStorage.getItem('editormm-ws') === 'true')
+  const [showMinimap, setShowMinimap] = useState(() => localStorage.getItem('editormm-minimap') === 'true')
   const [fontSize, setFontSize] = useState<number>(() => {
     const saved = Number(localStorage.getItem(FONT_KEY))
     return saved >= 10 && saved <= 28 ? saved : 13.5
@@ -441,6 +442,10 @@ function App() {
   useEffect(() => {
     localStorage.setItem('editormm-ws', String(showWhitespace))
   }, [showWhitespace])
+
+  useEffect(() => {
+    localStorage.setItem('editormm-minimap', String(showMinimap))
+  }, [showMinimap])
 
   useEffect(() => {
     localStorage.setItem('editormm-tab-size', String(tabSize))
@@ -2428,6 +2433,7 @@ function App() {
       { id: 'bmdel', category: t.menuEdit, label: t.deleteBookmarks, run: deleteBookmarkedLines },
       { id: 'zen', category: t.menuView, label: t.zenMode, shortcut: 'F11', run: () => setZenMode((v) => !v) },
       { id: 'foldall', category: t.menuView, label: t.foldAllCode, run: () => setFoldAction({ kind: 'foldAll', seq: Date.now() }) },
+      { id: 'minimap', category: t.menuView, label: t.toggleMinimap, run: () => setShowMinimap((v) => !v) },
       { id: 'unfoldall', category: t.menuView, label: t.unfoldAllCode, run: () => setFoldAction({ kind: 'unfoldAll', seq: Date.now() }) },
       { id: 'readonly', category: t.menuEdit, label: t.toggleReadOnly, run: () => toggleReadOnlyTab() },
       { id: 'parentdir', category: t.menuView, label: t.openParentInSidebar, run: () => void openParentFolderInSidebar() },
@@ -2843,6 +2849,9 @@ function App() {
                 <button onClick={() => { setShowWhitespace((v) => !v); setOpenMenu(null) }}>
                   <span>{t.showWhitespace}</span><em>{showWhitespace ? t.on : t.off}</em>
                 </button>
+                <button onClick={() => { setShowMinimap((v) => !v); setOpenMenu(null) }}>
+                  <span>{t.toggleMinimap}</span><em>{showMinimap ? t.on : t.off}</em>
+                </button>
                 <button onClick={() => { setWordWrap((v) => !v); setOpenMenu(null) }}>
                   <span>{t.wordWrap}</span><em>{wordWrap ? t.on : t.off}</em>
                 </button>
@@ -3089,6 +3098,7 @@ function App() {
           wordWrap={wordWrap}
           showWhitespace={showWhitespace}
           autoSave={autoSave}
+          showMinimap={showMinimap}
           onThemeChange={setTheme}
           onLocaleChange={setLocale}
           onFontSizeChange={setFontSize}
@@ -3098,6 +3108,7 @@ function App() {
           onWordWrapChange={setWordWrap}
           onShowWhitespaceChange={setShowWhitespace}
           onAutoSaveChange={setAutoSave}
+          onShowMinimapChange={setShowMinimap}
           onClose={() => setShowSettings(false)}
         />
 
@@ -3437,6 +3448,7 @@ function App() {
             useTabs={useTabs}
             showWhitespace={showWhitespace}
             readOnly={Boolean(current.readOnly)}
+            showMinimap={showMinimap}
             gotoLine={gotoLine}
             selectionRange={selectionRange}
             searchHighlights={searchHighlights}

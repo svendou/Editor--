@@ -15,6 +15,7 @@ interface SettingsModalProps {
   wordWrap: boolean
   showWhitespace: boolean
   autoSave: boolean
+  showMinimap: boolean
   onThemeChange: (t: ThemeId) => void
   onLocaleChange: (l: Locale) => void
   onFontSizeChange: (s: number) => void
@@ -24,6 +25,7 @@ interface SettingsModalProps {
   onWordWrapChange: (v: boolean) => void
   onShowWhitespaceChange: (v: boolean) => void
   onAutoSaveChange: (v: boolean) => void
+  onShowMinimapChange: (v: boolean) => void
   onClose: () => void
 }
 
@@ -173,6 +175,22 @@ export function SettingsModal(props: SettingsModalProps) {
               aria-checked={props.wordWrap}
               className={'lg-switch ' + (props.wordWrap ? 'on' : '')}
               onClick={(e) => { e.stopPropagation(); props.onWordWrapChange(!props.wordWrap) }}
+            >
+              <span className="lg-switch-thumb" />
+            </button>
+          </div>
+
+          <div className="lg-switch-row" onClick={() => props.onShowMinimapChange(!props.showMinimap)}>
+            <div className="lg-switch-text">
+              <span className="lg-switch-title">{zh ? '代码缩略图 (Minimap)' : 'Code Minimap'}</span>
+              <span className="lg-switch-sub">{zh ? '在编辑区右侧显示迷你全局概览，点击直达' : 'Show translucent overview rail on the right edge'}</span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={props.showMinimap}
+              className={'lg-switch ' + (props.showMinimap ? 'on' : '')}
+              onClick={(e) => { e.stopPropagation(); props.onShowMinimapChange(!props.showMinimap) }}
             >
               <span className="lg-switch-thumb" />
             </button>
