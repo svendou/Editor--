@@ -53,16 +53,7 @@ export function renderCodeCardSvg(code: string, title = 'snippet.txt', maxLines 
 export function maskSensitiveText(input: string): { masked: string; count: number } {
   let count = 0
   let out = input
-  // Mask KEY=VALUE / key: value for sensitive key names
-  out = out.replace(
-    /^(\s*["']?[A-Za-z0-9_.-]*(?:PASS(?:WORD)?|SECRET|TOKEN|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|AUTH)[A-Za-z0-9_.-]*["']?\s*[:=]\s*["']?)([^\s"'#,;]+)(["']?)/gim,
-    (_m, p1: string, val: string, p3: string) => {
-      if (val === '••••••••' || val.length < 3) return `${p1}${val}${p3}`
-      count += 1
-      return `${p1}••••••••${p3}`
-    }
-  )
-  // Mask Bearer tokens & sk-... style API keys
+  // 1. Mask Bearer tokens & sk-... style API keys FIRST so Authorization: Bearer <tok> masks the token, not "Bearer"
   out = out.replace(/\b(Bearer\s+)([A-Za-z0-9._-]{10,})/g, (_m, p1: string) => {
     count += 1
     return `${p1}••••••••`
@@ -71,5 +62,16 @@ export function maskSensitiveText(input: string): { masked: string; count: numbe
     count += 1
     return 'sk-••••••••'
   })
+  // 2. Mask KEY=VALUE / key: value for sensitive key names
+  out = out.replace(
+    /^(\s*["']?[A-Za-z0-9_.-]*(?:PASS(?:WORD)?|SECRET|TOKEN|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|AUTH)[A-Za-z0-9_.-]*["']?\s*[:=]\s*["']?)([^\s"'#,;]+)(["']?)/gim,
+    (_m, p1: string, val: string, p3: string) => {
+      if (val === '••••••••' || val === 'Bearer' || val.startsWith('sk-••') || val.length < 3) {
+        return `${p1}${val}${p3}`
+      }
+      count += 1
+      return `${p1}••••••••${p3}`
+    }
+  )
   return { masked: out, count }
 }

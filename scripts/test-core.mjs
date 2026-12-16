@@ -37,6 +37,7 @@ const cronParser = loadLib('cronParser')
 const externalTools = loadLib('externalTools')
 const codeCard = loadLib('codeCard')
 const profileSync = loadLib('profileSync')
+const colorTools = loadLib('colorTools')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -462,4 +463,14 @@ test('profileSync: exports and imports allowlisted Editor-- settings safely', ()
   })
   assert.equal(res.importedCount, 1)
   assert.equal(target.get('editormm-theme'), 'nord')
+})
+
+test('colorTools: converts HEX/RGB/HSL and computes WCAG contrast ratio', () => {
+  const rgb = colorTools.parseHexColor('#38BDF8')
+  assert.deepEqual(rgb, { r: 56, g: 189, b: 248 })
+  assert.equal(colorTools.rgbToHex(rgb), '#38BDF8')
+  const hsl = colorTools.rgbToHsl(rgb)
+  assert.equal(hsl.h, 198)
+  const ratio = colorTools.contrastRatio({ r: 255, g: 255, b: 255 }, { r: 0, g: 0, b: 0 })
+  assert.equal(ratio, 21)
 })
