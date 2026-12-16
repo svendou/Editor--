@@ -25,6 +25,9 @@ import { ShortcutsModal } from './components/ShortcutsModal'
 import { FindDialog, type FindTab, type SearchMode } from './components/FindDialog'
 import { ChunkViewer } from './components/ChunkViewer'
 import { HexView } from './components/HexView'
+import { TabBar } from './components/TabBar'
+import { buildSearchRegex, escapeRegExp, findMatches, unescapeExtended, type MatchItem, type SearchResultEntry } from './lib/searchEngine'
+import { SUPPORTED_ENCODINGS, makeEmptyTab, type MdViewMode, type MenuKey, type Tab } from './types/editor'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
 import { extractSymbols } from './lib/extractSymbols'
 import { detectIndentation, formatSql, formatXmlHtml, minifyXmlHtml } from './lib/formatCode'
@@ -91,166 +94,6 @@ const APP_VERSION = '1.4.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
-
-const SUPPORTED_ENCODINGS = [
-  'UTF-8',
-  'UTF-8 BOM',
-  'GBK',
-  'GB18030',
-  'Big5',
-  'Shift_JIS',
-  'UTF-16LE',
-  'UTF-16BE',
-  'Windows-1252',
-] as const
-
-type MdViewMode = 'edit' | 'split' | 'preview'
-type MenuKey = 'file' | 'edit' | 'view' | 'help' | null
-
-type Tab = {
-  id: string
-  name: string
-  path?: string
-  content: string
-  dirty: boolean
-  language: string
-  languageManual?: boolean
-  encoding: string
-  lineEnding: 'LF' | 'CRLF' | 'CR'
-  mtime?: number
-  externalChanged?: boolean
-  largeFile?: boolean
-  pinned?: boolean
-  readOnly?: boolean
-  chunked?: boolean
-  totalBytes?: number
-}
-
-function makeEmptyTab(index: number, prefix: string): Tab {
-  return {
-    id: crypto.randomUUID(),
-    name: `${prefix}-${index}`,
-    content: '',
-    dirty: false,
-    language: 'Plain Text',
-    languageManual: false,
-    encoding: 'UTF-8',
-    lineEnding: 'LF',
-  }
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-function unescapeExtended(text: string): string {
-  return text.replace(/\\([nrt\\])/g, (_m, ch: string) => {
-    if (ch === 'n') return '\n'
-    if (ch === 'r') return '\r'
-    if (ch === 't') return '\t'
-    return '\\'
-  })
-}
-
-function buildSearchRegex(
-  query: string,
-  matchCase: boolean,
-  wholeWord: boolean,
-  mode: SearchMode,
-  dotAll: boolean
-): RegExp | null {
-  if (!query) return null
-  try {
-    let flags = matchCase ? 'g' : 'gi'
-    if (mode === 'regex' && dotAll) flags += 's'
-    let pattern =
-      mode === 'regex'
-        ? query
-        : escapeRegExp(mode === 'extended' ? unescapeExtended(query) : query)
-    if (wholeWord) {
-      pattern = `\\b(?:${pattern})\\b`
-    }
-    return new RegExp(pattern, flags)
-  } catch {
-    return null
-  }
-}
-
-interface MatchItem {
-  from: number
-  to: number
-  line: number
-  lineText: string
-  text: string
-}
-
-interface SearchResultEntry {
-  tabId?: string
-  path?: string
-  name: string
-  line: number
-  from: number
-  to: number
-  lineText: string
-}
-
-function findMatches(
-  content: string,
-  query: string,
-  matchCase: boolean,
-  wholeWord: boolean,
-  mode: SearchMode,
-  dotAll: boolean,
-  rangeLimit?: { from: number; to: number } | null
-): MatchItem[] {
-  const regex = buildSearchRegex(query, matchCase, wholeWord, mode, dotAll)
-  if (!regex) return []
-  const results: MatchItem[] = []
-  let lineStarts: number[] | null = null
-  const getLineInfo = (offset: number) => {
-    if (!lineStarts) {
-      lineStarts = [0]
-      for (let i = 0; i < content.length; i++) {
-        if (content.charCodeAt(i) === 10) lineStarts.push(i + 1)
-      }
-    }
-    let lo = 0
-    let hi = lineStarts.length - 1
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1
-      if (lineStarts[mid] <= offset) lo = mid + 1
-      else hi = mid - 1
-    }
-    const lineIdx = Math.max(0, hi)
-    const start = lineStarts[lineIdx]
-    const nextStart = lineIdx + 1 < lineStarts.length ? lineStarts[lineIdx + 1] - 1 : content.length
-    const lineText = content.slice(start, nextStart).replace(/\r$/, '').trim().slice(0, 140)
-    return { line: lineIdx + 1, lineText }
-  }
-
-  let match: RegExpExecArray | null
-  while ((match = regex.exec(content)) !== null) {
-    if (match[0].length === 0) {
-      regex.lastIndex += 1
-      continue
-    }
-    const mFrom = match.index
-    const mTo = match.index + match[0].length
-    if (rangeLimit && (mFrom < rangeLimit.from || mTo > rangeLimit.to)) {
-      continue
-    }
-    const info = getLineInfo(mFrom)
-    results.push({
-      from: mFrom,
-      to: mTo,
-      line: info.line,
-      lineText: info.lineText,
-      text: match[0],
-    })
-    if (results.length >= 5000) break
-  }
-  return results
-}
 
 function App() {
   const [locale, setLocale] = useState<Locale>(() => {
@@ -2561,151 +2404,40 @@ function App() {
   return (
     <div className={`app theme-${theme} ${dark ? 'dark' : ''}`}>
       {/* Row 1: Unified borderless Tab Bar & OS-native Window Controls */}
-      <header
-        className="tabstrip"
-        onMouseDown={(e) => {
-          if (e.target === e.currentTarget && e.button === 0) void startWindowDragging()
+      <TabBar
+        tabs={tabs}
+        activeId={current.id}
+        mac={mac}
+        locale={locale}
+        appVersion={APP_VERSION}
+        logoUrl={logoUrl}
+        tabsScrollRef={tabsScrollRef}
+        dragTabId={dragTabId}
+        renamingTabId={renamingTabId}
+        renameVal={renameVal}
+        labels={{
+          close: t.close,
+          minimize: t.minimize,
+          maximize: t.maximize,
+          newTab: t.newTab,
         }}
-        onDoubleClick={(e) => {
-          if (e.target === e.currentTarget) void toggleMaximizeWindow()
+        onSelectTab={setActive}
+        onCreateTab={createTab}
+        onRequestCloseTab={requestCloseTab}
+        onDragStart={setDragTabId}
+        onDragOverTab={(targetId) => {
+          if (dragTabId) reorderTabs(dragTabId, targetId)
         }}
-      >
-        {isTauri() && mac && (
-          <div className="mac-lights">
-            <button className="mac-dot red" title={t.close} onClick={() => void closeWindow()} />
-            <button className="mac-dot yellow" title={t.minimize} onClick={() => void minimizeWindow()} />
-            <button className="mac-dot green" title={t.maximize} onClick={() => void toggleMaximizeWindow()} />
-          </div>
-        )}
-
-        <img
-          src={logoUrl}
-          alt="Editor--"
-          className="app-mark-img"
-          draggable={false}
-          title={`Editor-- v${APP_VERSION}`}
-          onMouseDown={(e) => {
-            if (e.button === 0) void startWindowDragging()
-          }}
-        />
-        <div
-          ref={tabsScrollRef}
-          className="tabs-scroll"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && e.button === 0) void startWindowDragging()
-          }}
-          onDoubleClick={(e) => {
-            if (e.target === e.currentTarget) createTab()
-          }}
-          onWheel={(e) => {
-            if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-              e.currentTarget.scrollLeft += e.deltaY
-            }
-          }}
-        >
-          {tabs.map((tab) => (
-            <div
-              key={tab.id}
-              role="tab"
-              tabIndex={0}
-              draggable
-              aria-selected={tab.id === current.id}
-              className={
-                'tab ' +
-                (tab.id === current.id ? 'active' : '') +
-                (tab.pinned ? ' pinned' : '') +
-                (dragTabId === tab.id ? ' dragging' : '')
-              }
-              onDragStart={() => setDragTabId(tab.id)}
-              onDragOver={(e) => {
-                e.preventDefault()
-                if (dragTabId && dragTabId !== tab.id) reorderTabs(dragTabId, tab.id)
-              }}
-              onDragEnd={() => setDragTabId(null)}
-              onClick={() => setActive(tab.id)}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                setTabCtxMenu({
-                  x: Math.min(e.clientX, window.innerWidth - 200),
-                  y: Math.min(e.clientY, window.innerHeight - 190),
-                  tabId: tab.id,
-                })
-              }}
-              onMouseDown={(e) => {
-                if (e.button === 1) {
-                  e.preventDefault()
-                  requestCloseTab(tab.id)
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') setActive(tab.id)
-              }}
-              title={tab.path || tab.name}
-            >
-              {tab.pinned && <Pin size={10} className="pin-ic" />}
-              {tab.readOnly && <Lock size={10} className="ro-ic" />}
-              {renamingTabId === tab.id ? (
-                <input
-                  className="tab-rename-input"
-                  autoFocus
-                  value={renameVal}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => setRenameVal(e.target.value)}
-                  onBlur={() => commitTabRename(tab.id)}
-                  onKeyDown={(e) => {
-                    e.stopPropagation()
-                    if (e.key === 'Enter') commitTabRename(tab.id)
-                    else if (e.key === 'Escape') setRenamingTabId(null)
-                  }}
-                />
-              ) : (
-                <span
-                  className="tab-name"
-                  onDoubleClick={(e) => {
-                    if (tab.path) return
-                    e.stopPropagation()
-                    setRenamingTabId(tab.id)
-                    setRenameVal(tab.name)
-                  }}
-                  title={!tab.path ? (locale === 'zh' ? '双击重命名草稿标签' : 'Double-click to rename') : tab.path}
-                >
-                  {tab.name}
-                </span>
-              )}
-              {tab.dirty && <span className="dirty-dot" />}
-              <button
-                type="button"
-                className="tab-close"
-                title={t.close}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  requestCloseTab(tab.id)
-                }}
-              >
-                <X size={12} />
-              </button>
-            </div>
-          ))}
-          <button className="icon-btn new-tab" title={`${t.newTab} (${mac ? '⌘N' : 'Ctrl+N'})`} onClick={createTab}>
-            <Plus size={14} />
-          </button>
-        </div>
-
-        {isTauri() && !mac && (
-          <div className="win-controls">
-            <button className="win-btn" title={t.minimize} onClick={() => void minimizeWindow()}>
-              <Minus size={13} />
-            </button>
-            <button className="win-btn" title={t.maximize} onClick={() => void toggleMaximizeWindow()}>
-              <Square size={11} />
-            </button>
-            <button className="win-btn close-btn" title={t.close} onClick={() => void closeWindow()}>
-              <X size={14} />
-            </button>
-          </div>
-        )}
-      </header>
+        onDragEnd={() => setDragTabId(null)}
+        onOpenTabCtxMenu={(x, y, tabId) => setTabCtxMenu({ x, y, tabId })}
+        onStartRename={(tb) => {
+          setRenamingTabId(tb.id)
+          setRenameVal(tb.name)
+        }}
+        onRenameValChange={setRenameVal}
+        onCommitRename={commitTabRename}
+        onCancelRename={() => setRenamingTabId(null)}
+      />
 
       {/* Row 2: Slim Menu Strip */}
       {!zenMode && <nav className="menubar" ref={menubarRef}>
