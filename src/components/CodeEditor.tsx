@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { basicSetup } from 'codemirror'
-import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, highlightWhitespace, keymap, type Command } from '@codemirror/view'
+import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, crosshairCursor, highlightWhitespace, keymap, rectangularSelection, type Command } from '@codemirror/view'
 import {
   Compartment,
   EditorSelection,
@@ -11,7 +11,7 @@ import {
   Transaction,
   type Extension,
 } from '@codemirror/state'
-import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language'
+import { HighlightStyle, foldAll, indentUnit, syntaxHighlighting, unfoldAll } from '@codemirror/language'
 import { copyLineDown, deleteLine, indentWithTab, moveLineDown, moveLineUp, toggleComment } from '@codemirror/commands'
 import { tags } from '@lezer/highlight'
 import { getLanguageExtension } from '../lib/detectLanguage'
@@ -49,6 +49,7 @@ interface CodeEditorProps {
   markHighlights: Array<{ from: number; to: number }> | null
   bookmarks: number[]
   scrollToBottomSeq: number
+  foldAction?: { kind: 'foldAll' | 'unfoldAll'; seq: number } | null
   onScrollRatio?: (ratio: number) => void
   onChange: (value: string) => void
   onCursorChange: (info: CursorInfo) => void
@@ -122,6 +123,54 @@ const selectionMatchPlugin = ViewPlugin.fromClass(
           idx = hit + len
         }
         if (count >= 200) break
+      }
+      return builder.finish()
+    }
+  },
+  { decorations: (v) => v.decorations }
+)
+
+// Subtle vertical indent guides for YAML / JSON / Python / code readability (<0.2ms viewport-only)
+const indentGuideMark = Decoration.mark({ class: 'cm-indent-guide' })
+const indentGuidesPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet
+    constructor(view: EditorView) {
+      this.decorations = this.build(view)
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.viewportChanged) {
+        this.decorations = this.build(update.view)
+      }
+    }
+    build(view: EditorView): DecorationSet {
+      const builder = new RangeSetBuilder<Decoration>()
+      const step = Math.max(2, view.state.tabSize || 2)
+      for (const { from, to } of view.visibleRanges) {
+        let pos = from
+        while (pos <= to) {
+          const line = view.state.doc.lineAt(pos)
+          const text = line.text
+          let i = 0
+          while (i < text.length && (text[i] === ' ' || text[i] === '\t')) {
+            if (text[i] === '\t') {
+              builder.add(line.from + i, line.from + i + 1, indentGuideMark)
+              i += 1
+            } else {
+              if (i % step === 0 && i + step <= text.length) {
+                let allSpace = true
+                for (let k = 0; k < step; k += 1) {
+                  if (text[i + k] !== ' ') { allSpace = false; break }
+                }
+                if (allSpace) {
+                  builder.add(line.from + i, line.from + i + 1, indentGuideMark)
+                }
+              }
+              i += 1
+            }
+          }
+          pos = line.to + 1
+        }
       }
       return builder.finish()
     }
@@ -270,7 +319,34 @@ const insertLineAboveCmd: Command = (view) => {
   return true
 }
 
+const selectNextOccurrenceCmd: Command = (view) => {
+  const { state } = view
+  const ranges = state.selection.ranges
+  const last = ranges[ranges.length - 1]
+  if (last.empty) {
+    const word = state.wordAt(last.head)
+    if (!word) return false
+    view.dispatch({ selection: EditorSelection.range(word.from, word.to), scrollIntoView: true })
+    return true
+  }
+  const needle = state.sliceDoc(last.from, last.to)
+  if (!needle) return false
+  const full = state.doc.toString()
+  let nextIdx = full.indexOf(needle, last.to)
+  if (nextIdx === -1) nextIdx = full.indexOf(needle, 0)
+  if (nextIdx === -1) return false
+  const nextTo = nextIdx + needle.length
+  if (ranges.some((r) => r.from === nextIdx && r.to === nextTo)) return false
+  view.dispatch({
+    selection: EditorSelection.create([...ranges, EditorSelection.range(nextIdx, nextTo)], ranges.length),
+    scrollIntoView: true,
+  })
+  return true
+}
+
 const notepadPPKeymap = keymap.of([
+  { key: 'Alt-j', run: selectNextOccurrenceCmd },
+  { key: 'Mod-Shift-d', run: selectNextOccurrenceCmd },
   indentWithTab,
   { key: 'Mod-d', run: copyLineDown },
   { key: 'Mod-l', run: deleteLine },
@@ -369,6 +445,9 @@ function createThemeExtension(
           outline: dark ? '1px solid rgba(56, 189, 248, 0.36)' : '1px solid rgba(37, 99, 235, 0.32)',
           borderRadius: '2px',
         },
+        '.cm-indent-guide': {
+          boxShadow: dark ? 'inset 1px 0 0 rgba(255, 255, 255, 0.085)' : 'inset 1px 0 0 rgba(15, 23, 42, 0.085)',
+        },
       },
       { dark }
     ),
@@ -395,6 +474,7 @@ export function CodeEditor({
   markHighlights,
   bookmarks,
   scrollToBottomSeq,
+  foldAction,
   onScrollRatio,
   onChange,
   onCursorChange,
@@ -413,56 +493,66 @@ export function CodeEditor({
   onScrollRatioRef.current = onScrollRatio
   const activeTabRef = useRef(tabId)
   const syncingRef = useRef(false)
-  const tabViewStateRef = useRef<Map<string, { anchor: number; head: number; scrollTop: number; scrollLeft: number }>>(new Map())
+  const tabStatesRef = useRef<Map<string, EditorState>>(new Map())
+  const tabScrollRef = useRef<Map<string, { top: number; left: number }>>(new Map())
+  const updateListenerRef = useRef<Extension | null>(null)
 
   onChangeRef.current = onChange
   onCursorRef.current = onCursorChange
+
+  const makeExtensions = () => {
+    if (!updateListenerRef.current) {
+      updateListenerRef.current = EditorView.updateListener.of((update) => {
+        if (update.docChanged && !syncingRef.current) {
+          onChangeRef.current(update.state.doc.toString())
+        }
+        if (update.selectionSet || update.docChanged) {
+          const sel = update.state.selection.main
+          const line = update.state.doc.lineAt(sel.head)
+          const selected = Math.abs(sel.to - sel.from)
+          const rawSel =
+            selected > 0 && selected <= 200 ? update.state.sliceDoc(sel.from, sel.to) : ''
+          onCursorRef.current({
+            line: line.number,
+            col: sel.head - line.from + 1,
+            selected,
+            selectedText: rawSel.includes('\n') ? '' : rawSel,
+            selFrom: Math.min(sel.from, sel.to),
+            selTo: Math.max(sel.from, sel.to),
+          })
+        }
+      })
+    }
+    return [
+      basicSetup,
+      rectangularSelection(),
+      crosshairCursor(),
+      notepadPPKeymap,
+      searchHighlightField,
+      markHighlightField,
+      bookmarkField,
+      selectionMatchPlugin,
+      indentGuidesPlugin,
+      langComp.current.of(getLanguageExtension(language)),
+      themeComp.current.of(createThemeExtension(dark, fontSize, fontFamily, lineHeight)),
+      wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),
+      wsComp.current.of(showWhitespace ? highlightWhitespace() : []),
+      readOnlyComp.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
+      indentComp.current.of([
+        EditorState.tabSize.of(tabSize),
+        indentUnit.of(useTabs ? '\t' : ' '.repeat(tabSize)),
+      ]),
+      updateListenerRef.current,
+    ]
+  }
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
 
-    const updateListener = EditorView.updateListener.of((update) => {
-      if (update.docChanged && !syncingRef.current) {
-        onChangeRef.current(update.state.doc.toString())
-      }
-      if (update.selectionSet || update.docChanged) {
-        const sel = update.state.selection.main
-        const line = update.state.doc.lineAt(sel.head)
-        const selected = Math.abs(sel.to - sel.from)
-        const rawSel =
-          selected > 0 && selected <= 200 ? update.state.sliceDoc(sel.from, sel.to) : ''
-        onCursorRef.current({
-          line: line.number,
-          col: sel.head - line.from + 1,
-          selected,
-          selectedText: rawSel.includes('\n') ? '' : rawSel,
-          selFrom: Math.min(sel.from, sel.to),
-          selTo: Math.max(sel.from, sel.to),
-        })
-      }
-    })
-
     const state = EditorState.create({
-      doc: value,
-      extensions: [
-        basicSetup,
-        notepadPPKeymap,
-        searchHighlightField,
-        markHighlightField,
-        bookmarkField,
-        selectionMatchPlugin,
-        langComp.current.of(getLanguageExtension(language)),
-        themeComp.current.of(createThemeExtension(dark, fontSize, fontFamily, lineHeight)),
-        wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),
-        wsComp.current.of(showWhitespace ? highlightWhitespace() : []),
-        readOnlyComp.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
-        indentComp.current.of([
-          EditorState.tabSize.of(tabSize),
-          indentUnit.of(useTabs ? '\t' : ' '.repeat(tabSize)),
-        ]),
-        updateListener,
-      ],
+      doc: value.replace(/\r\n?/g, '\n'),
+      extensions: makeExtensions(),
     })
 
     const view = new EditorView({ state, parent: host })
@@ -487,41 +577,64 @@ export function CodeEditor({
   useEffect(() => {
     const view = viewRef.current
     if (!view) return
-    const currentDoc = view.state.doc.toString()
     const normalizedValue = value.replace(/\r\n?/g, '\n')
+
     if (activeTabRef.current !== tabId) {
-      // Save outgoing tab's cursor & scroll position
-      const prevSel = view.state.selection.main
-      tabViewStateRef.current.set(activeTabRef.current, {
-        anchor: prevSel.anchor,
-        head: prevSel.head,
-        scrollTop: view.scrollDOM.scrollTop,
-        scrollLeft: view.scrollDOM.scrollLeft,
+      // Preserve complete EditorState (Undo/Redo history, code folds, multi-cursors) + scroll offset
+      tabStatesRef.current.set(activeTabRef.current, view.state)
+      tabScrollRef.current.set(activeTabRef.current, {
+        top: view.scrollDOM.scrollTop,
+        left: view.scrollDOM.scrollLeft,
       })
-
-      activeTabRef.current = tabId
-      const saved = tabViewStateRef.current.get(tabId)
-      const docLen = normalizedValue.length
-      const nextAnchor = saved ? Math.max(0, Math.min(saved.anchor, docLen)) : 0
-      const nextHead = saved ? Math.max(0, Math.min(saved.head, docLen)) : 0
-
-      if (currentDoc !== normalizedValue) {
-        syncingRef.current = true
-        try {
-          view.dispatch({
-            changes: { from: 0, to: currentDoc.length, insert: normalizedValue },
-            selection: { anchor: nextAnchor, head: nextHead },
-            annotations: Transaction.addToHistory.of(false),
-          })
-        } finally {
-          syncingRef.current = false
+      if (tabStatesRef.current.size > 40) {
+        const oldestKey = tabStatesRef.current.keys().next().value
+        if (oldestKey && oldestKey !== tabId) {
+          tabStatesRef.current.delete(oldestKey)
+          tabScrollRef.current.delete(oldestKey)
         }
-      } else {
-        view.dispatch({ selection: { anchor: nextAnchor, head: nextHead } })
       }
 
-      const targetTop = saved?.scrollTop ?? 0
-      const targetLeft = saved?.scrollLeft ?? 0
+      activeTabRef.current = tabId
+      const cached = tabStatesRef.current.get(tabId)
+      if (cached) {
+        view.setState(cached)
+        // Re-sync live preferences & any external content updates
+        view.dispatch({
+          effects: [
+            langComp.current.reconfigure(getLanguageExtension(language)),
+            themeComp.current.reconfigure(createThemeExtension(dark, fontSize, fontFamily, lineHeight)),
+            wrapComp.current.reconfigure(wordWrap ? EditorView.lineWrapping : []),
+            wsComp.current.reconfigure(showWhitespace ? highlightWhitespace() : []),
+            readOnlyComp.current.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
+            indentComp.current.reconfigure([
+              EditorState.tabSize.of(tabSize),
+              indentUnit.of(useTabs ? '\t' : ' '.repeat(tabSize)),
+            ]),
+          ],
+        })
+        const cachedDoc = view.state.doc.toString()
+        if (cachedDoc !== normalizedValue) {
+          syncingRef.current = true
+          try {
+            view.dispatch({
+              changes: { from: 0, to: cachedDoc.length, insert: normalizedValue },
+              annotations: Transaction.addToHistory.of(false),
+            })
+          } finally {
+            syncingRef.current = false
+          }
+        }
+      } else {
+        const fresh = EditorState.create({
+          doc: normalizedValue,
+          extensions: makeExtensions(),
+        })
+        view.setState(fresh)
+      }
+
+      const scroll = tabScrollRef.current.get(tabId)
+      const targetTop = scroll?.top ?? 0
+      const targetLeft = scroll?.left ?? 0
       window.requestAnimationFrame(() => {
         if (viewRef.current) {
           viewRef.current.scrollDOM.scrollTop = targetTop
@@ -529,18 +642,21 @@ export function CodeEditor({
         }
       })
 
-      const line = view.state.doc.lineAt(nextHead)
-      const selected = Math.abs(nextHead - nextAnchor)
+      const sel = view.state.selection.main
+      const line = view.state.doc.lineAt(sel.head)
+      const selected = Math.abs(sel.to - sel.from)
       onCursorRef.current({
         line: line.number,
-        col: nextHead - line.from + 1,
+        col: sel.head - line.from + 1,
         selected,
         selectedText: '',
-        selFrom: Math.min(nextAnchor, nextHead),
-        selTo: Math.max(nextAnchor, nextHead),
+        selFrom: Math.min(sel.from, sel.to),
+        selTo: Math.max(sel.from, sel.to),
       })
       return
     }
+
+    const currentDoc = view.state.doc.toString()
     if (currentDoc !== normalizedValue) {
       syncingRef.current = true
       try {
@@ -552,6 +668,13 @@ export function CodeEditor({
       }
     }
   }, [tabId, value])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view || !foldAction) return
+    if (foldAction.kind === 'foldAll') foldAll(view)
+    else unfoldAll(view)
+  }, [foldAction])
 
   useEffect(() => {
     const view = viewRef.current

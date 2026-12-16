@@ -363,6 +363,7 @@ function App() {
   const [splitTabId, setSplitTabId] = useState<string | null>(null)
   const [tailing, setTailing] = useState(false)
   const [scrollToBottomSeq, setScrollToBottomSeq] = useState(0)
+  const [foldAction, setFoldAction] = useState<{ kind: 'foldAll' | 'unfoldAll'; seq: number } | null>(null)
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null)
   const [tabCtxMenu, setTabCtxMenu] = useState<{ x: number; y: number; tabId: string } | null>(null)
   const [showTree, setShowTree] = useState(false)
@@ -2421,6 +2422,8 @@ function App() {
       { id: 'bmcopy', category: t.menuEdit, label: t.copyBookmarks, run: () => void copyBookmarkedLines() },
       { id: 'bmdel', category: t.menuEdit, label: t.deleteBookmarks, run: deleteBookmarkedLines },
       { id: 'zen', category: t.menuView, label: t.zenMode, shortcut: 'F11', run: () => setZenMode((v) => !v) },
+      { id: 'foldall', category: t.menuView, label: t.foldAllCode, run: () => setFoldAction({ kind: 'foldAll', seq: Date.now() }) },
+      { id: 'unfoldall', category: t.menuView, label: t.unfoldAllCode, run: () => setFoldAction({ kind: 'unfoldAll', seq: Date.now() }) },
       { id: 'readonly', category: t.menuEdit, label: t.toggleReadOnly, run: () => toggleReadOnlyTab() },
       { id: 'parentdir', category: t.menuView, label: t.openParentInSidebar, run: () => void openParentFolderInSidebar() },
       { id: 'f5date', category: t.menuEdit, label: t.insertDateTime, shortcut: 'F5', run: insertDateTime },
@@ -2819,6 +2822,12 @@ function App() {
                 <div className="pop-sep" />
                 <button onClick={() => { setZenMode((v) => !v); setOpenMenu(null) }}>
                   <span>{t.zenMode}</span><kbd>F11</kbd>
+                </button>
+                <button onClick={() => { setFoldAction({ kind: 'foldAll', seq: Date.now() }); setOpenMenu(null) }}>
+                  <span>{t.foldAllCode}</span>
+                </button>
+                <button onClick={() => { setFoldAction({ kind: 'unfoldAll', seq: Date.now() }); setOpenMenu(null) }}>
+                  <span>{t.unfoldAllCode}</span>
                 </button>
                 <button onClick={() => { setShowTree((v) => !v); setOpenMenu(null) }}>
                   <span>{t.toggleSidebar}</span><em>{showTree ? t.on : t.off}</em>
@@ -3418,6 +3427,7 @@ function App() {
             markHighlights={markedRanges[current.id] ?? null}
             bookmarks={currentBookmarks}
             scrollToBottomSeq={scrollToBottomSeq}
+            foldAction={foldAction}
             onScrollRatio={mdMode === 'split' ? handleEditorScrollRatio : undefined}
             onChange={handleEditorChange}
             onCursorChange={setCursor}
