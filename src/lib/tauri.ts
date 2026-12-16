@@ -332,3 +332,40 @@ export async function openNewWindow(filePath?: string): Promise<void> {
   if (!isTauri()) return
   await tauriInvoke<void>('open_new_window', { filePath: filePath ?? null })
 }
+
+export interface RecoveryDraft {
+  id: string
+  title: string
+  content: string
+  language: string
+  eol: string
+  encoding: string
+  updatedAt: number
+}
+
+export async function saveRecoveryDraft(draft: Omit<RecoveryDraft, 'updatedAt'>): Promise<void> {
+  if (!isTauri()) return
+  await tauriInvoke<void>('save_recovery_draft', {
+    id: draft.id,
+    title: draft.title,
+    content: draft.content,
+    language: draft.language,
+    eol: draft.eol,
+    encoding: draft.encoding,
+  })
+}
+
+export async function loadRecoveryDrafts(): Promise<RecoveryDraft[]> {
+  if (!isTauri()) return []
+  return tauriInvoke<RecoveryDraft[]>('load_recovery_drafts')
+}
+
+export async function deleteRecoveryDraft(id: string): Promise<void> {
+  if (!isTauri()) return
+  await tauriInvoke<void>('delete_recovery_draft', { id })
+}
+
+export async function clearRecoveryDrafts(): Promise<void> {
+  if (!isTauri()) return
+  await tauriInvoke<void>('clear_recovery_drafts')
+}

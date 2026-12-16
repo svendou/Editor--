@@ -23,6 +23,14 @@ import { QuickOpenModal, type QuickItem } from './components/QuickOpenModal'
 import { SettingsModal, type ThemeId } from './components/SettingsModal'
 import { ShortcutsModal } from './components/ShortcutsModal'
 import { SnippetsModal } from './components/SnippetsModal'
+import { ClipboardHistoryModal } from './components/ClipboardHistoryModal'
+import { MarkdownPreview } from './components/MarkdownPreview'
+import { OutputDock } from './components/OutputDock'
+import { UpdateModal } from './components/UpdateModal'
+import { useClipboardHistory } from './hooks/useClipboardHistory'
+import { useCrashRecovery } from './hooks/useCrashRecovery'
+import { buildStandaloneHtml, inlineLocalImagesInHtml } from './lib/markdownExport'
+import type { RecoveryDraft } from './lib/tauri'
 import { FindDialog, type FindTab, type SearchMode } from './components/FindDialog'
 import { ChunkViewer } from './components/ChunkViewer'
 import { HexView } from './components/HexView'
@@ -98,7 +106,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '1.7.2'
+const APP_VERSION = '2.0.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -152,6 +160,8 @@ function App() {
   const [showLineTools, setShowLineTools] = useState(false)
   const [showMacro, setShowMacro] = useState(false)
   const [showSnippets, setShowSnippets] = useState(false)
+  const [showClipHistory, setShowClipHistory] = useState(false)
+  const clipHistory = useClipboardHistory()
   const [keymapPreset, setKeymapPreset] = useState<'notepadpp' | 'vscode'>(() =>
     localStorage.getItem('editormm-keymap') === 'vscode' ? 'vscode' : 'notepadpp'
   )
@@ -269,6 +279,45 @@ function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(''), 3200)
   }, [])
+
+  const handleRestoreDrafts = useCallback(
+    (drafts: RecoveryDraft[]) => {
+      if (drafts.length === 0) return
+      let restoredCount = 0
+      setTabs((prev) => {
+        const existingIds = new Set(prev.map((tb) => tb.id))
+        const existingContents = new Set(prev.map((tb) => tb.content))
+        const additions: Tab[] = []
+        for (const d of drafts) {
+          if (existingIds.has(d.id) || existingContents.has(d.content)) continue
+          additions.push({
+            id: d.id,
+            name: d.title || 'Untitled',
+            content: d.content,
+            dirty: true,
+            language: d.language || 'Plain Text',
+            encoding: d.encoding || 'UTF-8',
+            lineEnding: d.eol === 'CRLF' ? 'CRLF' : 'LF',
+          })
+          restoredCount += 1
+        }
+        if (additions.length === 0) return prev
+        const onlyEmptyUntitled =
+          prev.length === 1 && !prev[0].path && !prev[0].dirty && prev[0].content === ''
+        return onlyEmptyUntitled ? additions : [...prev, ...additions]
+      })
+      if (restoredCount > 0) {
+        notify(
+          locale === 'zh'
+            ? `已从磁盘恢复 ${restoredCount} 个未保存草稿`
+            : `Restored ${restoredCount} unsaved draft(s) from disk`
+        )
+      }
+    },
+    [locale, notify]
+  )
+
+  useCrashRecovery({ tabs, onRestoreDrafts: handleRestoreDrafts })
 
   useEffect(() => {
     const el = tabsScrollRef.current?.querySelector('.tab.active') as HTMLElement | null
@@ -1943,15 +1992,20 @@ function App() {
 
   const handleExportHtml = useCallback(async () => {
     setOpenMenu(null)
-    const bodyHtml = renderMarkdown(current.content)
-    const doc = `<!doctype html>
-<html lang="zh-CN"><head><meta charset="UTF-8" /><title>${current.name}</title>
-<style>body{max-width:820px;margin:40px auto;padding:0 24px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.75;color:#1e293b}code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-family:monospace}pre{background:#0f172a;color:#e2e8f0;padding:14px;border-radius:8px;overflow:auto}pre code{background:none;padding:0}table{border-collapse:collapse;width:100%}th,td{border:1px solid #cbd5e1;padding:6px 10px;text-align:left}blockquote{border-left:3px solid #38bdf8;margin:0;padding:4px 14px;color:#475569}</style>
-</head><body>${bodyHtml}</body></html>`
+    let bodyHtml = renderMarkdown(current.content)
+    if (current.path && isTauri()) {
+      const sep = current.path.includes('\\') ? '\\' : '/'
+      const idx = current.path.lastIndexOf(sep)
+      if (idx > 0) {
+        const baseDir = current.path.slice(0, idx)
+        bodyHtml = await inlineLocalImagesInHtml(bodyHtml, (rel) => readImageDataUrl(baseDir, rel))
+      }
+    }
+    const doc = buildStandaloneHtml(current.name, bodyHtml)
     const defaultName = current.name.replace(/\.(md|markdown)$/i, '') + '.html'
     const saved = await saveFileAs(defaultName, doc, 'UTF-8')
     if (saved) notify(t.exportedHtml(saved.name))
-  }, [current.content, current.name, notify, t])
+  }, [current.content, current.name, current.path, notify, t])
 
   const handleEditorScrollRatio = useCallback((ratio: number) => {
     const el = mdPreviewRef.current
@@ -2160,8 +2214,12 @@ function App() {
             findInputRef.current?.focus()
           }
         }, 0)
+      } else if (mod && e.shiftKey && k === 'v') {
+        e.preventDefault()
+        setShowClipHistory((v) => !v)
       } else if (e.key === 'Escape') {
         if (showFind) setShowFind(false)
+        if (showClipHistory) setShowClipHistory(false)
         if (showGoto) setShowGoto(false)
         if (pendingCloseId) setPendingCloseId(null)
         if (showUpdateModal && !updating) setShowUpdateModal(false)
@@ -2272,33 +2330,7 @@ function App() {
     [current.content, showPreviewPane]
   )
 
-  const imgCacheRef = useRef<Map<string, string>>(new Map())
-  useEffect(() => {
-    if (!showPreviewPane || !current.path || !isTauri()) return
-    const container = mdPreviewRef.current
-    if (!container) return
-    const sep = current.path.includes('\\') ? '\\' : '/'
-    const idx = current.path.lastIndexOf(sep)
-    if (idx <= 0) return
-    const baseDir = current.path.slice(0, idx)
-    const imgs = Array.from(container.querySelectorAll<HTMLImageElement>('img[data-local-src]'))
-    for (const img of imgs) {
-      const rel = img.getAttribute('data-local-src')
-      if (!rel) continue
-      const cacheKey = `${baseDir}::${rel}`
-      const cached = imgCacheRef.current.get(cacheKey)
-      if (cached) {
-        img.src = cached
-        continue
-      }
-      void readImageDataUrl(baseDir, rel)
-        .then((dataUrl) => {
-          imgCacheRef.current.set(cacheKey, dataUrl)
-          img.src = dataUrl
-        })
-        .catch(() => {})
-    }
-  }, [current.path, previewHtml, showPreviewPane])
+
   const displayLang = (lang: string) => (lang === 'Plain Text' ? t.plainText : lang)
 
   const currentSymbols = useMemo(
@@ -2658,6 +2690,9 @@ function App() {
                 </button>
                 <button onClick={() => { setOpenMenu(null); setQuickMode('symbols') }}>
                   <span>{t.gotoSymbol}</span><kbd>{mac ? '⌘R' : 'Ctrl+R'}</kbd>
+                </button>
+                <button onClick={() => { setOpenMenu(null); setShowClipHistory(true) }}>
+                  <span>{locale === 'zh' ? '剪贴板历史…' : 'Clipboard History…'}</span><kbd>{mac ? '⇧⌘V' : 'Ctrl+Shift+V'}</kbd>
                 </button>
                 <div className="pop-sep" />
                 <div className="menu-sec-lbl">{locale === 'zh' ? '格式化与转换' : 'Format & Convert'}</div>
@@ -3024,6 +3059,17 @@ function App() {
           onInsert={insertTextAtCursor}
         />
 
+        <ClipboardHistoryModal
+          open={showClipHistory}
+          locale={locale}
+          items={clipHistory.items}
+          onInsert={insertTextAtCursor}
+          onTogglePin={clipHistory.togglePin}
+          onRemove={clipHistory.remove}
+          onClearUnpinned={clipHistory.clearUnpinned}
+          onClose={() => setShowClipHistory(false)}
+        />
+
         <QuickOpenModal
           open={quickMode !== null}
           mode={quickMode ?? 'files'}
@@ -3243,66 +3289,29 @@ function App() {
           </div>
         )}
 
-        {showUpdateModal && updateInfo && (
-          <div className="modal-backdrop" onMouseDown={() => { if (!updating) setShowUpdateModal(false) }}>
-            <div className="modal-card update-modal glass-float" onMouseDown={(e) => e.stopPropagation()}>
-              <div className="modal-title">{t.updateModalTitle}</div>
-              <div className="update-ver-row">
-                <span>{t.updateCurrent}: <b>v{APP_VERSION}</b></span>
-                <span>→</span>
-                <span className="ver-new">{t.updateLatest}: <b>{updateInfo.tag}</b></span>
-              </div>
-              {updateInfo.body && (
-                <div className="update-notes">{updateInfo.body}</div>
-              )}
-              {updating && (
-                <div className="progress-wrap">
-                  <div className="progress-meta">
-                    <span>
-                      {updateProgress.total > 0 && updateProgress.downloaded >= updateProgress.total
-                        ? t.updateInstalling
-                        : t.updateDownloading}
-                    </span>
-                    <span>
-                      {updateProgress.total > 0
-                        ? `${Math.min(100, Math.round((updateProgress.downloaded / updateProgress.total) * 100))}% (${(updateProgress.downloaded / 1048576).toFixed(1)} / ${(updateProgress.total / 1048576).toFixed(1)} MB)`
-                        : `${(updateProgress.downloaded / 1048576).toFixed(1)} MB`}
-                    </span>
-                  </div>
-                  <div className="progress-track">
-                    <div
-                      className="progress-bar update-progress-fill"
-                      style={{
-                        width:
-                          updateProgress.total > 0
-                            ? `${Math.min(100, Math.round((updateProgress.downloaded / updateProgress.total) * 100))}%`
-                            : '35%',
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="lg-act-btn"
-                  disabled={updating}
-                  onClick={() => setShowUpdateModal(false)}
-                >
-                  {t.cancel}
-                </button>
-                <button
-                  type="button"
-                  className="lg-act-btn primary"
-                  disabled={updating}
-                  onClick={() => void handleInstallUpdate()}
-                >
-                  {updating ? t.updating : t.updateNow}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <UpdateModal
+          open={showUpdateModal}
+          appVersion={APP_VERSION}
+          updateInfo={updateInfo}
+          updating={updating}
+          progress={updateProgress}
+          labels={{
+            title: t.updateModalTitle,
+            current: t.updateCurrent,
+            latest: t.updateLatest,
+            installing: t.updateInstalling,
+            downloading: t.updateDownloading,
+            openBrowser: locale === 'zh' ? '浏览器下载' : 'Download in Browser',
+            cancel: t.cancel,
+            updateNow: t.updateNow,
+            updating: t.updating,
+          }}
+          onClose={() => setShowUpdateModal(false)}
+          onOpenBrowser={() => {
+            if (updateInfo?.url) void openExternalUrl(updateInfo.url)
+          }}
+          onStartUpdate={() => void handleInstallUpdate()}
+        />
 
         {ctxMenu && (
           <div
@@ -3418,58 +3427,20 @@ function App() {
             onCursorChange={setCursor}
           />
         )}
-        {showPreviewPane && mdReadingMeta && (() => {
-          const mdMeta = mdReadingMeta
-          return (
-            <aside
-              ref={mdPreviewRef}
-              className={'md-preview ' + (mdMode === 'preview' ? 'md-preview-full' : '')}
-              onClick={(e) => {
-                const target = e.target as HTMLElement | null
-                const btn = target?.closest?.('.md-copy-btn') as HTMLButtonElement | null
-                if (!btn) return
-                const code = btn.closest('.md-code-block')?.querySelector('pre code')?.textContent ?? ''
-                if (!code) return
-                void navigator.clipboard.writeText(code).then(() => {
-                  const prev = btn.textContent
-                  btn.textContent = '✓'
-                  notify(t.copiedCodeBlock)
-                  window.setTimeout(() => {
-                    btn.textContent = prev || 'Copy'
-                  }, 1200)
-                })
-              }}
-            >
-              <div className="md-preview-bar">
-                <div className="md-meta-pill">{t.mdReadingMeta(mdMeta.words, mdMeta.minutes)}</div>
-                <button
-                  type="button"
-                  className="mini-action"
-                  onClick={async () => {
-                    try {
-                      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
-                        const htmlBlob = new Blob([previewHtml], { type: 'text/html' })
-                        const textBlob = new Blob([current.content], { type: 'text/plain' })
-                        await navigator.clipboard.write([
-                          new ClipboardItem({ 'text/html': htmlBlob, 'text/plain': textBlob }),
-                        ])
-                      } else {
-                        await navigator.clipboard.writeText(current.content)
-                      }
-                      notify(locale === 'zh' ? '已复制富文本（可直接粘贴到飞书 / Word / Notion）' : 'Copied rich text')
-                    } catch {
-                      await navigator.clipboard.writeText(current.content)
-                      notify(locale === 'zh' ? '已复制 Markdown 文本' : 'Copied Markdown text')
-                    }
-                  }}
-                >
-                  {locale === 'zh' ? '复制富文本' : 'Copy Rich Text'}
-                </button>
-              </div>
-              <article className="md-doc" dangerouslySetInnerHTML={{ __html: previewHtml }} />
-            </aside>
-          )
-        })()}
+        {showPreviewPane && mdReadingMeta && (
+          <MarkdownPreview
+            content={current.content}
+            previewHtml={previewHtml}
+            filePath={current.path}
+            fullMode={mdMode === 'preview'}
+            locale={locale}
+            readingMetaText={t.mdReadingMeta(mdReadingMeta.words, mdReadingMeta.minutes)}
+            copiedCodeText={t.copiedCodeBlock}
+            previewRef={mdPreviewRef}
+            onNotify={notify}
+            onExportHtml={() => void handleExportHtml()}
+          />
+        )}
         {splitTab && !showPreviewPane && (
           <section className="split-pane">
             <div className="split-pane-head">
@@ -3527,145 +3498,53 @@ function App() {
       </main>
       </div>
 
-      {scriptOutput && (
-        <section className="results-dock script-dock">
-          <div className="results-dock-head">
-            <span>
-              {scriptOutput.title}
-              {scriptOutput.running && (locale === 'zh' ? ' — 运行中…' : ' — Running…')}
-              {scriptOutput.res && (
-                <em className={'script-exit ' + (scriptOutput.res.exitCode === 0 ? 'ok' : 'fail')}>
-                  exit {scriptOutput.res.exitCode} · {scriptOutput.res.durationMs}ms
-                </em>
-              )}
-            </span>
-            <div className="results-dock-actions">
-              {scriptOutput.res && (
-                <button
-                  type="button"
-                  className="mini-action"
-                  onClick={async () => {
-                    const out = [scriptOutput.res?.stdout, scriptOutput.res?.stderr].filter(Boolean).join('\n')
-                    await navigator.clipboard.writeText(out)
-                    notify(locale === 'zh' ? '已复制运行输出' : 'Copied output')
-                  }}
-                >
-                  {locale === 'zh' ? '复制输出' : 'Copy'}
-                </button>
-              )}
-              <button type="button" className="mini-btn" onClick={() => setScriptOutput(null)}>
-                <X size={13} />
-              </button>
-            </div>
-          </div>
-          <pre className="script-output-body">
-            {scriptOutput.running
-              ? locale === 'zh' ? '正在执行脚本…' : 'Executing script…'
-              : scriptOutput.error
-                ? <span className="script-err">{scriptOutput.error}</span>
-                : (
-                  <>
-                    {scriptOutput.res?.stdout}
-                    {scriptOutput.res?.stderr && <span className="script-err">{scriptOutput.res.stderr}</span>}
-                    {!scriptOutput.res?.stdout && !scriptOutput.res?.stderr && (
-                      <span className="script-empty">{locale === 'zh' ? '(无标准输出)' : '(no output)'}</span>
-                    )}
-                  </>
-                )}
-          </pre>
-        </section>
-      )}
-
-      {searchResults && (
-        <section className="results-dock" style={{ height: resultsHeight }}>
-          <div
-            className="results-resizer"
-            onMouseDown={(e) => {
-              e.preventDefault()
-              const startY = e.clientY
-              const startH = resultsHeight
-              const onMove = (ev: MouseEvent) => {
-                setResultsHeight(Math.max(110, Math.min(460, startH + (startY - ev.clientY))))
+      <OutputDock
+        locale={locale}
+        scriptOutput={scriptOutput}
+        onCloseScript={() => setScriptOutput(null)}
+        onCopyScriptOutput={async () => {
+          const out = [scriptOutput?.res?.stdout, scriptOutput?.res?.stderr].filter(Boolean).join('\n')
+          await navigator.clipboard.writeText(out)
+          notify(locale === 'zh' ? '已复制运行输出' : 'Copied output')
+        }}
+        searchResults={searchResults}
+        resultsHeight={resultsHeight}
+        resultsLimit={resultsLimit}
+        onResizeResults={setResultsHeight}
+        onLoadMoreResults={() => setResultsLimit((v) => v + 300)}
+        onCopySearchResults={async () => {
+          if (!searchResults) return
+          const text = searchResults.items.map((it) => `${it.name}:${it.line}: ${it.lineText}`).join('\n')
+          await navigator.clipboard.writeText(text)
+          notify(t.copiedResults(searchResults.items.length))
+        }}
+        onCloseSearchResults={() => setSearchResults(null)}
+        onJumpResult={async (item) => {
+          if (item.tabId) {
+            setActive(item.tabId)
+          } else if (item.path) {
+            const existing = tabs.find((tb) => tb.path === item.path)
+            if (existing) {
+              setActive(existing.id)
+            } else {
+              try {
+                const opened = await openFileByPath(item.path)
+                openOpenedFile(opened)
+              } catch {
+                return
               }
-              const onUp = () => {
-                window.removeEventListener('mousemove', onMove)
-                window.removeEventListener('mouseup', onUp)
-              }
-              window.addEventListener('mousemove', onMove)
-              window.addEventListener('mouseup', onUp)
-            }}
-          />
-          <div className="results-dock-head">
-            <span>{searchResults.title}</span>
-            <div className="results-dock-actions">
-              {searchResults.items.length > 0 && (
-                <button
-                  className="mini-action"
-                  onClick={async () => {
-                    const text = searchResults.items
-                      .map((it) => `${it.name}:${it.line}: ${it.lineText}`)
-                      .join('\n')
-                    await navigator.clipboard.writeText(text)
-                    notify(t.copiedResults(searchResults.items.length))
-                  }}
-                >
-                  {t.copyResults}
-                </button>
-              )}
-              <button className="mini-btn" title={t.close} onClick={() => setSearchResults(null)}>
-                <X size={13} />
-              </button>
-            </div>
-          </div>
-          <div className="results-dock-list">
-            {searchResults.items.length === 0 ? (
-              <div className="results-empty">{t.noMatches}</div>
-            ) : (
-              searchResults.items.slice(0, resultsLimit).map((item, idx) => (
-                <button
-                  key={`${item.path || item.tabId}-${item.from}-${idx}`}
-                  className="find-result-item"
-                  onClick={async () => {
-                    if (item.tabId) {
-                      setActive(item.tabId)
-                    } else if (item.path) {
-                      const existing = tabs.find((tb) => tb.path === item.path)
-                      if (existing) {
-                        setActive(existing.id)
-                      } else {
-                        try {
-                          const opened = await openFileByPath(item.path)
-                          openOpenedFile(opened)
-                        } catch {
-                          return
-                        }
-                      }
-                    }
-                    setTimeout(() => {
-                      setSelectionRange({ from: item.from, to: item.to })
-                    }, 30)
-                  }}
-                >
-                  <span className="res-loc">{item.name}:{item.line}</span>
-                  <span className="res-text">{item.lineText}</span>
-                </button>
-              ))
-            )}
-            {searchResults.items.length > resultsLimit && (
-              <div className="lg-load-more">
-                <span>
-                  {locale === 'zh'
-                    ? `已显示 ${resultsLimit} / ${searchResults.items.length} 条结果`
-                    : `Showing ${resultsLimit} of ${searchResults.items.length} results`}
-                </span>
-                <button type="button" className="lg-act-btn" onClick={() => setResultsLimit((v) => v + 300)}>
-                  {locale === 'zh' ? '加载更多 (+300)' : 'Load +300'}
-                </button>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
+            }
+          }
+          setTimeout(() => {
+            setSelectionRange({ from: item.from, to: item.to })
+          }, 30)
+        }}
+        labels={{
+          copyResults: t.copyResults,
+          close: t.close,
+          noMatches: t.noMatches,
+        }}
+      />
 
       {zenMode && (
         <button className="zen-exit glass-float" onClick={() => setZenMode(false)}>

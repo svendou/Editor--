@@ -162,19 +162,77 @@ test('renderMarkdown: renders remote and local relative images', () => {
   assert.match(html, /src="https:\/\/example\.com\/a\.png"/)
 })
 
-test('rust integrity: no raw CR bytes, no broken byte literals, commands match handlers & tauri.ts', () => {
-  const rs = readFileSync(resolve('src-tauri/src/main.rs'), 'utf8')
-  assert.equal(/\r(?!\n)/.test(rs), false, 'src-tauri/src/main.rs must not contain bare CR bytes')
-  assert.equal(/b'[^'\\]*[\r\n]/.test(rs), false, 'src-tauri/src/main.rs has unescaped CR/LF in byte literal')
+test('markdownExport: extracts TOC headings and inlines local images into standalone HTML', async () => {
+  const md = '# Title\n```md\n# Fake Heading\n```\n## Section One\n### Sub *Bold*\n'
+  const headings = markdownExport.extractMarkdownHeadings(md)
+  assert.deepEqual(headings, [
+    { level: 1, text: 'Title', index: 0 },
+    { level: 2, text: 'Section One', index: 1 },
+    { level: 3, text: 'Sub Bold', index: 2 },
+  ])
+  const rawHtml = '<p><img alt="shot" data-local-src="assets/a.png" class="md-img"></p>'
+  const inlined = await markdownExport.inlineLocalImagesInHtml(rawHtml, async (rel) =>
+    rel === 'assets/a.png' ? 'data:image/png;base64,AAAA' : null
+  )
+  assert.match(inlined, /src="data:image\/png;base64,AAAA"/)
+  assert.equal(inlined.includes('data-local-src'), false)
+  const doc = markdownExport.buildStandaloneHtml('Demo <Doc>', inlined)
+  assert.match(doc, /<title>Demo &lt;Doc&gt;<\/title>/)
+  assert.match(doc, /data:image\/png;base64,AAAA/)
+})
 
-  const cmds = new Set([...rs.matchAll(/#\[tauri::command\]\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)/g)].map((m) => m[1]))
-  const hm = rs.match(/tauri::generate_handler!\[([\s\S]*?)\]/)
-  assert.ok(hm, 'generate_handler! macro not found')
-  const handlers = new Set([...hm[1].matchAll(/\b([a-z_][a-z0-9_]*)\b/g)].map((m) => m[1]))
-  assert.deepEqual([...cmds].sort(), [...handlers].sort())
+test('rust integrity: all modules clean (LF/CRLF safe), pub commands match handlers & tauri.ts', () => {
+  const rsDir = resolve('src-tauri/src')
+  const rsFiles = readdirSync(rsDir).filter((f) => f.endsWith('.rs')).sort()
+  assert.ok(rsFiles.length >= 7, `Expected modular Rust files, got ${rsFiles.length}`)
 
-  const tauriTs = readFileSync(resolve('src/lib/tauri.ts'), 'utf8')
-  for (const m of tauriTs.matchAll(/tauriInvoke(?:<[^>]+>)?\(\s*'([a-z0-9_]+)'/g)) {
-    assert.ok(cmds.has(m[1]), `tauri.ts invokes unknown Rust command: ${m[1]}`)
+  const cmds = new Set()
+  for (const file of rsFiles) {
+    const rs = readFileSync(resolve(rsDir, file), 'utf8')
+    assert.equal(/\r(?!\n)/.test(rs), false, `${file} must not contain bare CR bytes`)
+    assert.equal(/b'[^'\\]*[\r\n]/.test(rs), false, `${file} has unescaped CR/LF in byte literal`)
+    for (const m of rs.matchAll(/#\[tauri::command\]\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)/g)) {
+      if (file !== 'main.rs') {
+        assert.match(
+          rs,
+          new RegExp(`#\\[tauri::command\\]\\s*pub\\s+(?:async\\s+)?fn\\s+${m[1]}`),
+          `${file} command ${m[1]} must be pub`
+        )
+      }
+      cmds.add(m[1])
+    }
   }
+
+  const mainRs = readFileSync(resolve(rsDir, 'main.rs'), 'utf8')
+  const hm = mainRs.match(/tauri::generate_handler!\[([\s\S]*?)\]/)
+  assert.ok(hm, 'generate_handler! not found in main.rs')
+  const registered = new Set(
+    hm[1]
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => s.split('::').pop())
+  )
+  assert.deepEqual(registered, cmds, 'Rust #[tauri::command] set must match generate_handler!')
+
+  const ts = readFileSync(resolve('src/lib/tauri.ts'), 'utf8')
+  const invoked = new Set([...ts.matchAll(/tauriInvoke(?:<[^>]+>)?\(\s*'(\w+)'/g)].map((m) => m[1]))
+  for (const name of invoked) {
+    assert.ok(cmds.has(name), `tauri.ts invokes unknown Rust command: ${name}`)
+  }
+})
+
+test('release metadata: all 6 version files are in sync', () => {
+  const pkg = JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version
+  const lock = JSON.parse(readFileSync(resolve('package-lock.json'), 'utf8'))
+  const cargo = readFileSync(resolve('src-tauri/Cargo.toml'), 'utf8').match(/^version = "([^"]+)"/m)?.[1]
+  const tauriConf = JSON.parse(readFileSync(resolve('src-tauri/tauri.conf.json'), 'utf8')).version
+  const appVer = readFileSync(resolve('src/main.tsx'), 'utf8').match(/const APP_VERSION = '([^']+)'/)?.[1]
+  const cask = readFileSync(resolve('Casks/editormm.rb'), 'utf8').match(/version "([^"]+)"/)?.[1]
+  assert.equal(lock.version, pkg, 'package-lock.json root version mismatch')
+  assert.equal(lock.packages[''].version, pkg, 'package-lock.json packages[""] version mismatch')
+  assert.equal(cargo, pkg, 'Cargo.toml version mismatch')
+  assert.equal(tauriConf, pkg, 'tauri.conf.json version mismatch')
+  assert.equal(appVer, pkg, 'src/main.tsx APP_VERSION mismatch')
+  assert.equal(cask, pkg, 'Casks/editormm.rb version mismatch')
 })
