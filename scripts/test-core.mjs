@@ -53,7 +53,7 @@ test('formatCode: SQL, XML/HTML & indentation detection', () => {
   assert.match(sql, /\nWHERE/)
   const xml = formatCode.formatXmlHtml('<root><item>1</item><item>2</item></root>')
   assert.match(xml, /\n  <item>/)
-  assert.equal(formatCode.minifyXmlHtml(xml), '<root><item>1</item><item>2</item></root>')
+  assert.equal(formatCode.minifyXmlHtml('<root>\n  <!-- c -->\n  <item>1</item>\n</root>'), '<root><item>1</item></root>')
   const ind2 = formatCode.detectIndentation('a:\n  b: 1\n  c: 2\n  d: 3\n')
   assert.deepEqual(ind2, { kind: 'spaces', size: 2 })
   const indTab = formatCode.detectIndentation('fn main() {\n\ta();\n\tb();\n\tc();\n}\n')
