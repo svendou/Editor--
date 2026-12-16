@@ -25,6 +25,7 @@ import { ShortcutsModal } from './components/ShortcutsModal'
 import { FindDialog, type FindTab, type SearchMode } from './components/FindDialog'
 import { ChunkViewer } from './components/ChunkViewer'
 import { HexView } from './components/HexView'
+import { StatusBar } from './components/StatusBar'
 import { TabBar } from './components/TabBar'
 import { buildSearchRegex, escapeRegExp, findMatches, unescapeExtended, type MatchItem, type SearchResultEntry } from './lib/searchEngine'
 import { SUPPORTED_ENCODINGS, makeEmptyTab, type MdViewMode, type MenuKey, type Tab } from './types/editor'
@@ -3474,202 +3475,85 @@ function App() {
       )}
 
       {/* Ultra-slim Status Bar */}
-      {!zenMode && <footer className="statusbar">
-        <span
-          className="status-path"
-          title={current.path ? `${current.path} (${t.dblClickCopyPath})` : current.name}
-          onDoubleClick={async () => {
+      {!zenMode && (
+        <StatusBar
+          current={current}
+          locale={locale}
+          t={t}
+          mac={mac}
+          toast={toast}
+          gitInfo={gitInfo}
+          syntaxIssue={syntaxIssue}
+          autoSave={autoSave}
+          tailing={tailing}
+          fontSize={fontSize}
+          updateTag={updateInfo?.tag ?? null}
+          updating={updating}
+          cursor={cursor}
+          lineCount={lineCount}
+          tabSize={tabSize}
+          useTabs={useTabs}
+          showLangMenu={showLangMenu}
+          showIndentMenu={showIndentMenu}
+          showEncMenu={showEncMenu}
+          encActionMode={encActionMode}
+          langMenuRef={langMenuRef}
+          indentMenuRef={indentMenuRef}
+          encMenuRef={encMenuRef}
+          displayLang={displayLang}
+          onCopyPath={() => {
             if (!current.path) return
-            await navigator.clipboard.writeText(current.path)
-            notify(t.copiedPath)
+            void navigator.clipboard.writeText(current.path).then(() => notify(t.copiedPath))
           }}
-        >
-          {toast || current.path || t.ready}
-        </span>
-        <div className="status-meta">
-          {gitInfo?.isRepo && gitInfo.branch && (
-            <button
-              className="status-tag git-branch-tag"
-              title={t.diffWithGitHead}
-              onClick={() => void handleDiffWithGitHead()}
-            >
-              <GitBranch size={10} /> {gitInfo.branch}
-            </button>
-          )}
-          {syntaxIssue && (
-            <button
-              className="status-tag err-tag"
-              title={syntaxIssue.message}
-              onClick={() => setGotoLine({ line: syntaxIssue.line, seq: Date.now() })}
-            >
-              ⚠ L{syntaxIssue.line}: {syntaxIssue.message.slice(0, 38)}
-            </button>
-          )}
-          {current.largeFile && <span className="status-tag">{t.turboMode}</span>}
-          {current.readOnly && (
-            <button className="status-tag ro-tag" title={t.toggleReadOnly} onClick={() => toggleReadOnlyTab()}>
-              <Lock size={10} /> {t.readOnlyBadge}
-            </button>
-          )}
-          {autoSave && (
-            <button
-              className="status-tag autosave-tag"
-              title={locale === 'zh' ? '自动保存已开启（点击打开设置）' : 'Auto-Save enabled (click for Preferences)'}
-              onClick={() => setShowSettings(true)}
-            >
-              {locale === 'zh' ? '自动保存' : 'AutoSave'}
-            </button>
-          )}
-          {tailing && (
-            <button className="status-tag tail-on" onClick={() => setTailing(false)}>
-              Tail
-            </button>
-          )}
-          {fontSize !== 14 && (
-            <button
-              className="status-btn zoom-pill"
-              title={`${t.zoomReset} (${mac ? '⌘0' : 'Ctrl+0'})`}
-              onClick={() => setFontSize(14)}
-            >
-              {Math.round((fontSize / 14) * 100)}%
-            </button>
-          )}
-          {updateInfo && (
-            <button
-              className="update-pill"
-              disabled={updating}
-              title={t.updateAvailable(updateInfo.tag)}
-              onClick={() => setShowUpdateModal(true)}
-            >
-              <ArrowUpCircle size={12} />
-              <span>{updating ? t.updating : t.updateTo(updateInfo.tag)}</span>
-            </button>
-          )}
-          <button
-            className="status-btn"
-            title={`${t.gotoLine} (${mac ? '⌘G' : 'Ctrl+G'})`}
-            onClick={() => {
-              setShowGoto(true)
-              setGotoInput(String(cursor.line))
-              setTimeout(() => gotoInputRef.current?.select(), 0)
-            }}
-          >
-            {t.lnCol(cursor.line, cursor.col, cursor.selected)}
-          </button>
-          <button className="status-btn" title={t.docStats} onClick={() => setShowStats(true)}>{t.lines(lineCount)} · {t.chars(current.content.length)}</button>
-          <div className="lang-wrap" ref={langMenuRef}>
-            <button
-              className="status-btn lang-trigger"
-              title={t.selectLang}
-              onClick={() => {
-                setShowEncMenu(false)
-                setShowLangMenu((v) => !v)
-              }}
-            >
-              {!current.languageManual && <span className="auto-dot" title={t.autoDetected} />}
-              <span>{displayLang(current.language)}</span>
-              <ChevronUp size={11} />
-            </button>
-            {showLangMenu && (
-              <div className="lang-popover glass-float">
-                {SUPPORTED_LANGUAGES.map((lang) => (
-                  <button
-                    key={lang}
-                    className={lang === current.language ? 'selected' : ''}
-                    onClick={() => {
-                      updateCurrent({ language: lang, languageManual: true })
-                      setShowLangMenu(false)
-                    }}
-                  >
-                    <span>{displayLang(lang)}</span>
-                    {lang === current.language && <Check size={12} />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="lang-wrap" ref={indentMenuRef}>
-            <button
-              className="status-btn lang-trigger"
-              onClick={() => {
-                setShowLangMenu(false)
-                setShowEncMenu(false)
-                setShowIndentMenu((v) => !v)
-              }}
-            >
-              <span>{useTabs ? t.indentTabs(tabSize) : t.indentSpaces(tabSize)}</span>
-              <ChevronUp size={11} />
-            </button>
-            {showIndentMenu && (
-              <div className="lang-popover glass-float">
-                <button className={!useTabs && tabSize === 2 ? 'selected' : ''} onClick={() => { setUseTabs(false); setTabSize(2); setShowIndentMenu(false) }}>
-                  <span>{t.indentSpaces(2)}</span>
-                  {!useTabs && tabSize === 2 && <Check size={12} />}
-                </button>
-                <button className={!useTabs && tabSize === 4 ? 'selected' : ''} onClick={() => { setUseTabs(false); setTabSize(4); setShowIndentMenu(false) }}>
-                  <span>{t.indentSpaces(4)}</span>
-                  {!useTabs && tabSize === 4 && <Check size={12} />}
-                </button>
-                <button className={useTabs ? 'selected' : ''} onClick={() => { setUseTabs(true); setTabSize(4); setShowIndentMenu(false) }}>
-                  <span>{t.indentTabs(4)}</span>
-                  {useTabs && <Check size={12} />}
-                </button>
-                <div className="pop-sep" />
-                <button onClick={() => { setShowIndentMenu(false); handleDetectIndent() }}><span>{t.detectIndent}</span></button>
-                <button onClick={convertTabsToSpaces}><span>{t.tabsToSpaces}</span></button>
-                <button onClick={convertSpacesToTabs}><span>{t.spacesToTabs}</span></button>
-              </div>
-            )}
-          </div>
-          <div className="lang-wrap" ref={encMenuRef}>
-            <button
-              className="status-btn lang-trigger"
-              title={t.encodingTitle}
-              onClick={() => {
-                setShowLangMenu(false)
-                setEncActionMode(current.path ? 'reopen' : 'convert')
-                setShowEncMenu((v) => !v)
-              }}
-            >
-              <span>{current.encoding}</span>
-              <ChevronUp size={11} />
-            </button>
-            {showEncMenu && (
-              <div className="lang-popover enc-popover glass-float">
-                {current.path && (
-                  <div className="enc-mode-tabs">
-                    <button
-                      className={encActionMode === 'reopen' ? 'active' : ''}
-                      onClick={() => setEncActionMode('reopen')}
-                    >
-                      {t.reopenWithEnc}
-                    </button>
-                    <button
-                      className={encActionMode === 'convert' ? 'active' : ''}
-                      onClick={() => setEncActionMode('convert')}
-                    >
-                      {t.convertToEnc}
-                    </button>
-                  </div>
-                )}
-                {SUPPORTED_ENCODINGS.map((enc) => (
-                  <button
-                    key={enc}
-                    className={enc === current.encoding ? 'selected' : ''}
-                    onClick={() => void handleSelectEncoding(enc)}
-                  >
-                    <span>{enc}</span>
-                    {enc === current.encoding && <Check size={12} />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <button className="status-btn" title={t.switchEol} onClick={toggleLineEnding}>
-            {current.lineEnding}
-          </button>
-        </div>
-      </footer>}
+          onDiffWithGitHead={() => void handleDiffWithGitHead()}
+          onJumpErrorLine={(ln) => setGotoLine({ line: ln, seq: Date.now() })}
+          onToggleReadOnly={() => toggleReadOnlyTab()}
+          onOpenSettings={() => setShowSettings(true)}
+          onStopTail={() => setTailing(false)}
+          onResetZoom={() => setFontSize(14)}
+          onOpenUpdateModal={() => setShowUpdateModal(true)}
+          onOpenGotoLine={() => {
+            setShowGoto(true)
+            setGotoInput(String(cursor.line))
+            setTimeout(() => gotoInputRef.current?.select(), 0)
+          }}
+          onOpenStats={() => setShowStats(true)}
+          onToggleLangMenu={() => {
+            setShowEncMenu(false)
+            setShowIndentMenu(false)
+            setShowLangMenu((v) => !v)
+          }}
+          onSelectLang={(lang) => {
+            updateCurrent({ language: lang, languageManual: true })
+            setShowLangMenu(false)
+          }}
+          onToggleIndentMenu={() => {
+            setShowLangMenu(false)
+            setShowEncMenu(false)
+            setShowIndentMenu((v) => !v)
+          }}
+          onSetIndent={(tabsMode, size) => {
+            setUseTabs(tabsMode)
+            setTabSize(size)
+            setShowIndentMenu(false)
+          }}
+          onDetectIndent={() => {
+            setShowIndentMenu(false)
+            handleDetectIndent()
+          }}
+          onTabsToSpaces={convertTabsToSpaces}
+          onSpacesToTabs={convertSpacesToTabs}
+          onToggleEncMenu={() => {
+            setShowLangMenu(false)
+            setShowIndentMenu(false)
+            setEncActionMode(current.path ? 'reopen' : 'convert')
+            setShowEncMenu((v) => !v)
+          }}
+          onSetEncActionMode={setEncActionMode}
+          onSelectEncoding={(enc) => void handleSelectEncoding(enc)}
+          onToggleLineEnding={toggleLineEnding}
+        />
+      )}
     </div>
   )
 }
