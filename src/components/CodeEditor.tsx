@@ -262,6 +262,7 @@ const lightHighlight = HighlightStyle.define([
   { tag: [tags.heading], color: '#1d4ed8', fontWeight: '700' },
   { tag: [tags.meta], color: '#7c3aed', fontWeight: '600' },
   { tag: [tags.special(tags.variableName)], color: '#d97706' },
+  { tag: [tags.invalid], color: '#e11d48', fontWeight: '700' },
 ])
 
 const transformSelectionCase = (toUpper: boolean): Command => (view) => {

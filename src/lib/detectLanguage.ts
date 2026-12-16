@@ -10,6 +10,7 @@ import {
   cppLanguage,
   goLanguage,
   javaLanguage,
+  logLanguage,
   shellLanguage,
   sqlLanguage,
   swiftLanguage,
@@ -36,6 +37,7 @@ export const SUPPORTED_LANGUAGES = [
   'XML',
   'CSS',
   'SQL',
+  'Log',
 ] as const
 
 const EXACT_FILENAMES: Record<string, string> = {
@@ -136,6 +138,8 @@ const EXTENSION_MAP: Record<string, string> = {
   csproj: 'XML',
   xsd: 'XML',
   xsl: 'XML',
+  log: 'Log',
+  out: 'Log',
 }
 
 export function detectLanguage(name: string, content: string): string {
@@ -277,6 +281,8 @@ export function getLanguageExtension(language: string): Extension {
       return tomlLanguage
     case 'SQL':
       return sqlLanguage
+    case 'Log':
+      return logLanguage
     case 'Go':
       return goLanguage
     case 'Java':

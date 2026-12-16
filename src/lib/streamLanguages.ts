@@ -205,3 +205,51 @@ export const swiftLanguage = createCLikeLanguage(
   /^(?:import|class|struct|enum|protocol|extension|func|init|deinit|let|var|return|if|else|guard|switch|case|default|for|in|while|repeat|do|try|catch|throw|throws|async|await|public|private|internal|fileprivate|open|static|final|override|mutating|weak|unowned|self|super)\b/,
   /^(?:String|Int|Double|Float|Bool|Array|Dictionary|Set|Optional|Any|Void|Error|URL|Data|Date)\b/
 )
+
+
+export const logLanguage = StreamLanguage.define({
+  token(stream: StringStream): string | null {
+    if (stream.eatSpace()) return null
+    if (stream.match(/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?/)) {
+      return 'number'
+    }
+    if (stream.match(/^\b(?:ERROR|FATAL|CRITICAL|CRIT|PANIC|EXCEPTION|SEVERE|FAIL|FAILED)\b/i)) {
+      return 'invalid'
+    }
+    if (stream.match(/^\b(?:WARN|WARNING|ALERT)\b/i)) {
+      return 'keyword'
+    }
+    if (stream.match(/^\b(?:INFO|NOTICE|OK|SUCCESS|READY)\b/i)) {
+      return 'meta'
+    }
+    if (stream.match(/^\b(?:DEBUG|TRACE|VERBOSE)\b/i)) {
+      return 'comment'
+    }
+    if (stream.match(/^\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/)) {
+      return 'atom'
+    }
+    if (stream.match(/^https?:\/\/[^\s"'<>()]+/)) {
+      return 'string'
+    }
+    if (stream.peek() === '"' || stream.peek() === "'") {
+      const q = stream.next()
+      while (!stream.eol()) {
+        const ch = stream.next()
+        if (ch === '\\') stream.next()
+        else if (ch === q) break
+      }
+      return 'string'
+    }
+    if (stream.match(/^\[[A-Za-z0-9_.:/-]+\]/)) {
+      return 'type'
+    }
+    if (stream.match(/^\b(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\b/)) {
+      return 'keyword'
+    }
+    if (stream.match(/^\b\d+(?:\.\d+)?(?:ms|s|kb|mb|gb|%)?\b/i)) {
+      return 'number'
+    }
+    stream.next()
+    return null
+  },
+})
