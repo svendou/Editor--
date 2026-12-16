@@ -34,6 +34,7 @@ import { DocHealthModal } from './components/DocHealthModal'
 import { ThemeStudioModal } from './components/ThemeStudioModal'
 import { UserScriptsModal } from './components/UserScriptsModal'
 import { CronModal } from './components/CronModal'
+import { ExternalToolsModal } from './components/ExternalToolsModal'
 import { applyCustomThemeToDom, loadCustomTheme, saveCustomTheme, type CustomThemeConfig } from './lib/themeEngine'
 import { toggleMarkdownCheckboxAt } from './lib/docHealth'
 import { FILE_TEMPLATES } from './lib/templates'
@@ -120,7 +121,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '3.1.0'
+const APP_VERSION = '3.2.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -189,6 +190,7 @@ function App() {
   const [showThemeStudio, setShowThemeStudio] = useState(false)
   const [showUserScripts, setShowUserScripts] = useState(false)
   const [showCron, setShowCron] = useState(false)
+  const [showExtTools, setShowExtTools] = useState(false)
   const [showQuickBar, setShowQuickBar] = useState(() => localStorage.getItem('editormm-quickbar') === 'true')
   useEffect(() => { localStorage.setItem('editormm-quickbar', String(showQuickBar)) }, [showQuickBar])
   const [customTheme, setCustomTheme] = useState<CustomThemeConfig>(loadCustomTheme)
@@ -2303,6 +2305,7 @@ function App() {
         if (showThemeStudio) setShowThemeStudio(false)
         if (showUserScripts) setShowUserScripts(false)
         if (showCron) setShowCron(false)
+        if (showExtTools) setShowExtTools(false)
         if (replacePreview) setReplacePreview(null)
         if (showGoto) setShowGoto(false)
         if (pendingCloseId) setPendingCloseId(null)
@@ -3034,6 +3037,12 @@ function App() {
                 </button>
                 <button
                   onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => { setOpenMenu(null); setShowExtTools(true) }}
+                >
+                  <span>{locale === 'zh' ? '自定义外部工具命令…' : 'External Tool Commands…'}</span>
+                </button>
+                <button
+                  onMouseEnter={() => setEditSubMenu(null)}
                   onClick={() => { setOpenMenu(null); setShowMacro(true) }}
                 >
                   <span>{t.macroStudio}</span>
@@ -3592,6 +3601,25 @@ function App() {
           onInsert={insertTextAtCursor}
           onNotify={notify}
           onClose={() => setShowCron(false)}
+        />
+
+        <ExternalToolsModal
+          open={showExtTools}
+          locale={locale}
+          filePath={current.path}
+          workspaceDir={workspaceDir}
+          fileName={current.name}
+          onRunCommand={async (title, command, cwd) => {
+            setScriptOutput({ title, running: true })
+            try {
+              const lang = navigator.platform.toLowerCase().includes('win') ? 'PowerShell' : 'Shell'
+              const res = await runScript(lang, command, cwd)
+              setScriptOutput({ title, running: false, res })
+            } catch (err) {
+              setScriptOutput({ title, running: false, error: err instanceof Error ? err.message : String(err) })
+            }
+          }}
+          onClose={() => setShowExtTools(false)}
         />
 
         <SessionsModal

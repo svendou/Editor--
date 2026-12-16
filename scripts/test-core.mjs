@@ -34,6 +34,7 @@ const docHealth = loadLib('docHealth')
 const templates = loadLib('templates')
 const userScripts = loadLib('userScripts')
 const cronParser = loadLib('cronParser')
+const externalTools = loadLib('externalTools')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -422,4 +423,13 @@ test('cronParser: parses standard 5-field cron and computes next runs', () => {
   assert.equal(r.valid, true)
   assert.deepEqual(r.nextRuns, ['2026-01-01 10:15', '2026-01-01 10:30', '2026-01-01 10:45'])
   assert.equal(cronParser.explainCron('invalid').valid, false)
+})
+
+test('externalTools: expands {{file}}, {{dir}}, and {{name}} placeholders', () => {
+  const out = externalTools.expandToolCommand('git diff "{{file}}" in {{dir}} ({{name}})', {
+    file: '/repo/a.ts',
+    dir: '/repo',
+    name: 'a.ts',
+  })
+  assert.equal(out, 'git diff "/repo/a.ts" in /repo (a.ts)')
 })
