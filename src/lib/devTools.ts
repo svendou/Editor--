@@ -302,3 +302,31 @@ export function extractUniqueEmails(text: string): string {
   if (unique.length === 0) throw new Error('No emails found')
   return unique.join('\n')
 }
+
+
+export interface NumericStats {
+  count: number
+  sum: number
+  avg: number
+}
+
+export function computeSelectionStats(text: string): NumericStats | null {
+  if (!text || text.length > 50_000) return null
+  const matches = text.match(/-?\d+(?:\.\d+)?/g)
+  if (!matches || matches.length < 2) return null
+  let sum = 0
+  let count = 0
+  for (const m of matches) {
+    const n = Number(m)
+    if (Number.isFinite(n)) {
+      sum += n
+      count += 1
+    }
+  }
+  if (count < 2) return null
+  return {
+    count,
+    sum: Number(sum.toFixed(6)),
+    avg: Number((sum / count).toFixed(4)),
+  }
+}

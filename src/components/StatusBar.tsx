@@ -2,6 +2,7 @@ import { ArrowUpCircle, Check, ChevronUp, GitBranch, Lock } from 'lucide-react'
 import type { CursorInfo } from './CodeEditor'
 import { SUPPORTED_LANGUAGES } from '../lib/detectLanguage'
 import type { I18N, Locale } from '../lib/i18n'
+import type { NumericStats } from '../lib/devTools'
 import type { GitStatusInfo } from '../lib/tauri'
 import type { SyntaxIssue } from '../lib/validateSyntax'
 import { SUPPORTED_ENCODINGS, type Tab } from '../types/editor'
@@ -14,6 +15,7 @@ interface StatusBarProps {
   toast: string
   gitInfo: GitStatusInfo | null
   syntaxIssue: SyntaxIssue | null
+  selectionMath: NumericStats | null
   autoSave: boolean
   tailing: boolean
   fontSize: number
@@ -34,6 +36,7 @@ interface StatusBarProps {
   onCopyPath: () => void
   onDiffWithGitHead: () => void
   onJumpErrorLine: (line: number) => void
+  onCopyMathSum: (sum: number) => void
   onToggleReadOnly: () => void
   onOpenSettings: () => void
   onStopTail: () => void
@@ -82,6 +85,19 @@ export function StatusBar(p: StatusBarProps) {
             onClick={() => p.onJumpErrorLine(p.syntaxIssue!.line)}
           >
             ⚠ L{p.syntaxIssue.line}: {p.syntaxIssue.message.slice(0, 38)}
+          </button>
+        )}
+        {p.selectionMath && (
+          <button
+            className="status-tag math-tag"
+            title={
+              locale === 'zh'
+                ? `选中 ${p.selectionMath.count} 个数字 · 均值 ${p.selectionMath.avg}（点击复制总和）`
+                : `${p.selectionMath.count} numbers · avg ${p.selectionMath.avg} (click to copy sum)`
+            }
+            onClick={() => p.onCopyMathSum(p.selectionMath!.sum)}
+          >
+            ∑ {p.selectionMath.sum.toLocaleString()} ({p.selectionMath.count})
           </button>
         )}
         {current.largeFile && <span className="status-tag">{t.turboMode}</span>}

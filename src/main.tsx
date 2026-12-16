@@ -38,6 +38,7 @@ import {
   alignMarkdownTable,
   base64DecodeUtf8,
   base64EncodeUtf8,
+  computeSelectionStats,
   countLineFrequencies,
   csvToMarkdownTable,
   convertTimestampOrDate,
@@ -2243,6 +2244,11 @@ function App() {
 
   const lineCount = useMemo(() => (current.content.match(/\n/g) || []).length + 1, [current.content])
 
+  const selectionMath = useMemo(() => {
+    if (cursor.selTo <= cursor.selFrom) return null
+    return computeSelectionStats(current.content.slice(cursor.selFrom, cursor.selTo))
+  }, [current.content, cursor.selFrom, cursor.selTo])
+
   useEffect(() => {
     if (current.chunked || current.largeFile) {
       setSyntaxIssue(null)
@@ -3677,6 +3683,7 @@ function App() {
           toast={toast}
           gitInfo={gitInfo}
           syntaxIssue={syntaxIssue}
+          selectionMath={selectionMath}
           autoSave={autoSave}
           tailing={tailing}
           fontSize={fontSize}
@@ -3700,6 +3707,11 @@ function App() {
           }}
           onDiffWithGitHead={() => void handleDiffWithGitHead()}
           onJumpErrorLine={(ln) => setGotoLine({ line: ln, seq: Date.now() })}
+          onCopyMathSum={(sum) => {
+            void navigator.clipboard.writeText(String(sum)).then(() =>
+              notify(locale === 'zh' ? `已复制总和：${sum}` : `Copied sum: ${sum}`)
+            )
+          }}
           onToggleReadOnly={() => toggleReadOnlyTab()}
           onOpenSettings={() => setShowSettings(true)}
           onStopTail={() => setTailing(false)}

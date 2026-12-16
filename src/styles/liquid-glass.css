@@ -4228,3 +4228,11 @@ input[type='number']::-webkit-outer-spin-button {
 .app:not(.dark) .snippet-textarea {
   background: rgba(255, 255, 255, 0.82);
 }
+
+
+.status-tag.math-tag {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  font-variant-numeric: tabular-nums;
+}
