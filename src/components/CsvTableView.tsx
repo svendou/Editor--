@@ -1,11 +1,21 @@
 import React, { useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Search, Table2 } from 'lucide-react'
-import { computeColumnStats, parseDelimitedTable, sortTableRows } from '../lib/csvTable'
+import {
+  computeColumnStats,
+  parseDelimitedTable,
+  serializeDelimitedTable,
+  sortTableRows,
+  tableToJson,
+  tableToMarkdown,
+  tableToSqlInsert,
+} from '../lib/csvTable'
 
 interface CsvTableViewProps {
   content: string
   fileName: string
   locale: 'zh' | 'en'
+  onUpdateContent?: (nextContent: string) => void
+  onExportTab?: (title: string, text: string, language: string) => void
   onNotify: (msg: string) => void
 }
 
@@ -13,6 +23,8 @@ export const CsvTableView = React.memo(function CsvTableView({
   content,
   fileName,
   locale,
+  onUpdateContent,
+  onExportTab,
   onNotify,
 }: CsvTableViewProps) {
   const zh = locale === 'zh'
@@ -21,21 +33,27 @@ export const CsvTableView = React.memo(function CsvTableView({
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
   const [selectedCol, setSelectedCol] = useState<number | null>(null)
   const [limit, setLimit] = useState(200)
+  const [editing, setEditing] = useState<{ row: number; col: number; val: string } | null>(null)
 
   const table = useMemo(() => parseDelimitedTable(content, undefined, fileName), [content, fileName])
 
-  const filteredRows = useMemo(() => {
+  const indexedRows = useMemo(() => {
     const q = query.trim().toLowerCase()
-    const base = q
-      ? table.rows.filter((r) => r.some((cell) => cell.toLowerCase().includes(q)))
-      : table.rows
-    if (sortCol === null) return base
-    return sortTableRows(base, sortCol, sortDir)
+    const pairs = table.rows.map((cells, origIdx) => ({ cells, origIdx }))
+    const filtered = q
+      ? pairs.filter((p) => p.cells.some((cell) => cell.toLowerCase().includes(q)))
+      : pairs
+    if (sortCol === null) return filtered
+    const sortedCells = sortTableRows(filtered.map((p) => p.cells), sortCol, sortDir)
+    return sortedCells.map((cells) => ({
+      cells,
+      origIdx: table.rows.indexOf(cells),
+    }))
   }, [table.rows, query, sortCol, sortDir])
 
   const colStats = useMemo(
-    () => (selectedCol !== null ? computeColumnStats(filteredRows, selectedCol) : null),
-    [filteredRows, selectedCol]
+    () => (selectedCol !== null ? computeColumnStats(indexedRows.map((r) => r.cells), selectedCol) : null),
+    [indexedRows, selectedCol]
   )
 
   const handleHeaderClick = (colIdx: number) => {
@@ -52,13 +70,28 @@ export const CsvTableView = React.memo(function CsvTableView({
     }
   }
 
+  const commitCellEdit = () => {
+    if (!editing || !onUpdateContent) {
+      setEditing(null)
+      return
+    }
+    const nextRows = table.rows.map((r, i) =>
+      i === editing.row ? r.map((c, j) => (j === editing.col ? editing.val : c)) : r
+    )
+    onUpdateContent(serializeDelimitedTable(table.headers, nextRows, table.delimiter))
+    setEditing(null)
+  }
+
+  const baseName = fileName.replace(/\.(csv|tsv)$/i, '') || 'table'
+  const currentRows = indexedRows.map((r) => r.cells)
+
   return (
     <section className="csv-view">
       <div className="csv-toolbar">
         <div className="csv-toolbar-left">
           <Table2 size={14} />
           <span className="csv-badge">
-            {table.delimiter === '\t' ? 'TSV' : 'CSV'} · {filteredRows.length} / {table.totalRows}{' '}
+            {table.delimiter === '\t' ? 'TSV' : 'CSV'} · {indexedRows.length} / {table.totalRows}{' '}
             {zh ? '行' : 'rows'} · {table.headers.length} {zh ? '列' : 'cols'}
           </span>
           {colStats && selectedCol !== null && (
@@ -75,17 +108,44 @@ export const CsvTableView = React.memo(function CsvTableView({
             </button>
           )}
         </div>
-        <div className="csv-search-wrap">
-          <Search size={12} />
-          <input
-            className="csv-search-input"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value)
-              setLimit(200)
-            }}
-            placeholder={zh ? '搜索任意单元格…' : 'Filter table rows…'}
-          />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {onExportTab && table.headers.length > 0 && (
+            <>
+              <button
+                type="button"
+                className="mini-action"
+                onClick={() => onExportTab(`${baseName}.json`, tableToJson(table.headers, currentRows), 'JSON')}
+              >
+                JSON
+              </button>
+              <button
+                type="button"
+                className="mini-action"
+                onClick={() => onExportTab(`${baseName}.md`, tableToMarkdown(table.headers, currentRows), 'Markdown')}
+              >
+                Markdown
+              </button>
+              <button
+                type="button"
+                className="mini-action"
+                onClick={() => onExportTab(`${baseName}.sql`, tableToSqlInsert(table.headers, currentRows, baseName), 'SQL')}
+              >
+                SQL
+              </button>
+            </>
+          )}
+          <div className="csv-search-wrap">
+            <Search size={12} />
+            <input
+              className="csv-search-input"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setLimit(200)
+              }}
+              placeholder={zh ? '搜索任意单元格… (双击可编辑)' : 'Filter cells… (double-click to edit)'}
+            />
+          </div>
         </div>
       </div>
 
@@ -113,33 +173,59 @@ export const CsvTableView = React.memo(function CsvTableView({
               </tr>
             </thead>
             <tbody>
-              {filteredRows.slice(0, limit).map((row, rIdx) => (
+              {indexedRows.slice(0, limit).map((rowObj, rIdx) => (
                 <tr key={rIdx}>
                   <td className="csv-rn">{rIdx + 1}</td>
-                  {row.map((cell, cIdx) => (
-                    <td
-                      key={cIdx}
-                      className={selectedCol === cIdx ? 'selected' : ''}
-                      title={zh ? '点击复制单元格' : 'Click to copy cell'}
-                      onClick={async () => {
-                        await navigator.clipboard.writeText(cell)
-                        onNotify(zh ? '已复制单元格内容' : 'Copied cell')
-                      }}
-                    >
-                      {cell}
-                    </td>
-                  ))}
+                  {rowObj.cells.map((cell, cIdx) => {
+                    const isEdit = editing && editing.row === rowObj.origIdx && editing.col === cIdx
+                    return (
+                      <td
+                        key={cIdx}
+                        className={selectedCol === cIdx ? 'selected' : ''}
+                        title={zh ? '单击复制 · 双击编辑' : 'Click copy · Double-click edit'}
+                        onClick={async () => {
+                          if (isEdit) return
+                          await navigator.clipboard.writeText(cell)
+                          onNotify(zh ? '已复制单元格内容' : 'Copied cell')
+                        }}
+                        onDoubleClick={() => {
+                          if (!onUpdateContent || rowObj.origIdx < 0) return
+                          setEditing({ row: rowObj.origIdx, col: cIdx, val: cell })
+                        }}
+                      >
+                        {isEdit ? (
+                          <input
+                            className="csv-cell-input"
+                            autoFocus
+                            value={editing.val}
+                            onChange={(e) => setEditing({ ...editing, val: e.target.value })}
+                            onBlur={commitCellEdit}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault()
+                                commitCellEdit()
+                              } else if (e.key === 'Escape') {
+                                setEditing(null)
+                              }
+                            }}
+                          />
+                        ) : (
+                          cell
+                        )}
+                      </td>
+                    )
+                  })}
                 </tr>
               ))}
             </tbody>
           </table>
         )}
-        {filteredRows.length > limit && (
+        {indexedRows.length > limit && (
           <div className="lg-load-more">
             <span>
               {zh
-                ? `已显示 ${limit} / ${filteredRows.length} 行`
-                : `Showing ${limit} / ${filteredRows.length} rows`}
+                ? `已显示 ${limit} / ${indexedRows.length} 行`
+                : `Showing ${limit} / ${indexedRows.length} rows`}
             </span>
             <button type="button" className="lg-act-btn" onClick={() => setLimit((v) => v + 300)}>
               {zh ? '加载更多 (+300)' : 'Load +300'}

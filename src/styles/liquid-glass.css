@@ -4722,3 +4722,29 @@ input[type='number']::-webkit-outer-spin-button {
   color: #c084fc;
   border: 1px solid rgba(192, 132, 252, 0.35);
 }
+
+/* === v2.4 Inline Diff Highlights & Editable CSV Cell === */
+.diff-inline-del {
+  background: rgba(248, 113, 113, 0.36);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.diff-inline-add {
+  background: rgba(52, 211, 153, 0.34);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.csv-cell-input {
+  width: 100%;
+  min-width: 80px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--editor-bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: inherit;
+  padding: 2px 5px;
+  outline: none;
+}

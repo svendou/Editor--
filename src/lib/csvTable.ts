@@ -120,3 +120,57 @@ export function computeColumnStats(rows: string[][], colIndex: number): ColumnSt
     max,
   }
 }
+
+function escapeDelimitedCell(val: string, delim: ',' | '\t'): string {
+  if (val.includes(delim) || val.includes('"') || val.includes('\n') || val.includes('\r')) {
+    return `"${val.replace(/"/g, '""')}"`
+  }
+  return val
+}
+
+export function serializeDelimitedTable(headers: string[], rows: string[][], delimiter: ',' | '\t' = ','): string {
+  const lines = [
+    headers.map((h) => escapeDelimitedCell(h, delimiter)).join(delimiter),
+    ...rows.map((r) => r.map((c) => escapeDelimitedCell(c, delimiter)).join(delimiter)),
+  ]
+  return lines.join('\n')
+}
+
+export function tableToMarkdown(headers: string[], rows: string[][]): string {
+  const esc = (s: string) => s.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
+  const head = `| ${headers.map(esc).join(' | ')} |`
+  const sep = `| ${headers.map(() => '---').join(' | ')} |`
+  const body = rows.map((r) => `| ${headers.map((_, i) => esc(r[i] ?? '')).join(' | ')} |`)
+  return [head, sep, ...body].join('\n')
+}
+
+export function tableToJson(headers: string[], rows: string[][]): string {
+  const objs = rows.map((r) => {
+    const o: Record<string, string> = {}
+    headers.forEach((h, i) => {
+      o[h || `col_${i + 1}`] = r[i] ?? ''
+    })
+    return o
+  })
+  return JSON.stringify(objs, null, 2)
+}
+
+export function tableToSqlInsert(headers: string[], rows: string[][], tableName = 'imported_table'): string {
+  const safeTable = tableName.replace(/[^A-Za-z0-9_]/g, '_') || 'imported_table'
+  const cols = headers.map((h, i) => `\`${(h || `col_${i + 1}`).replace(/`/g, '``')}\``).join(', ')
+  return rows
+    .map((r) => {
+      const vals = headers
+        .map((_, i) => {
+          const v = r[i] ?? ''
+          if (v === '') return 'NULL'
+          if (/^-?\d+(?:\.\d+)?$/.test(v) && !(v.length > 1 && v.startsWith('0') && !v.startsWith('0.'))) {
+            return v
+          }
+          return `'${v.replace(/'/g, "''")}'`
+        })
+        .join(', ')
+      return `INSERT INTO \`${safeTable}\` (${cols}) VALUES (${vals});`
+    })
+    .join('\n')
+}

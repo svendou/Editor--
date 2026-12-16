@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ArrowLeftRight, Copy, Filter, X } from 'lucide-react'
-import { computeLineDiff } from '../lib/diffLines'
+import { computeInlineDiff, computeLineDiff, type InlineSegment } from '../lib/diffLines'
 
 interface DiffViewProps {
   leftTitle: string
@@ -8,6 +8,7 @@ interface DiffViewProps {
   leftText: string
   rightText: string
   locale: 'zh' | 'en'
+  onApplyRight?: (text: string) => void
   onClose: () => void
 }
 
@@ -17,6 +18,7 @@ export function DiffView({
   leftText,
   rightText,
   locale,
+  onApplyRight,
   onClose,
 }: DiffViewProps) {
   const zh = locale === 'zh'
@@ -31,6 +33,20 @@ export function DiffView({
   const bText = swapped ? leftText : rightText
 
   const diff = useMemo(() => computeLineDiff(aText, bText), [aText, bText])
+
+  const inlineMap = useMemo(() => {
+    const map = new Map<number, InlineSegment[]>()
+    const ls = diff.lines
+    for (let i = 0; i < ls.length - 1; i++) {
+      if (ls[i].kind === 'del' && ls[i + 1].kind === 'add') {
+        const pair = computeInlineDiff(ls[i].text, ls[i + 1].text)
+        map.set(i, pair.left)
+        map.set(i + 1, pair.right)
+        i += 1
+      }
+    }
+    return map
+  }, [diff.lines])
 
   const visibleRows = useMemo(() => {
     if (!changesOnly) {

@@ -112,7 +112,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '2.3.0'
+const APP_VERSION = '2.4.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -3854,6 +3854,10 @@ function App() {
             leftText={diffState.leftText}
             rightText={diffState.rightText}
             locale={locale}
+            onApplyRight={(merged) => {
+              updateCurrent({ content: merged, dirty: true })
+              notify(locale === 'zh' ? '已将右侧对比版本应用到当前文档' : 'Applied right version to current document')
+            }}
             onClose={() => setDiffState(null)}
           />
         ) : isCsv && csvMode === 'table' ? (
@@ -3861,6 +3865,20 @@ function App() {
             content={current.content}
             fileName={current.name}
             locale={locale}
+            onUpdateContent={(nextContent) => updateCurrent({ content: nextContent, dirty: true })}
+            onExportTab={(title, text, language) => {
+              const nt: Tab = {
+                id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                name: title,
+                content: text,
+                dirty: true,
+                language,
+                encoding: 'UTF-8',
+                lineEnding: 'LF',
+              }
+              setTabs((prev) => [...prev, nt])
+              setActive(nt.id)
+            }}
             onNotify={notify}
           />
         ) : (

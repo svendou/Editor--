@@ -343,3 +343,28 @@ test('dataTree.queryJsonPath: supports wildcards and recursive descent', () => {
   assert.deepEqual(dataTree.queryJsonPath(doc, '$.data.items[*].price'), [10, 20])
   assert.deepEqual(dataTree.queryJsonPath(doc, '..id'), [1, 2])
 })
+
+test('diffLines.computeInlineDiff: highlights changed substrings between paired lines', () => {
+  const pair = diffLines.computeInlineDiff('const count = 10;', 'const count = 42;')
+  assert.deepEqual(pair.left, [
+    { text: 'const count = ', kind: 'equal' },
+    { text: '10', kind: 'del' },
+    { text: ';', kind: 'equal' },
+  ])
+  assert.deepEqual(pair.right, [
+    { text: 'const count = ', kind: 'equal' },
+    { text: '42', kind: 'add' },
+    { text: ';', kind: 'equal' },
+  ])
+})
+
+test('csvTable: serializes edits and exports Markdown, JSON, and SQL INSERT', () => {
+  const headers = ['id', 'name']
+  const rows = [['1', 'Alice'], ['002', "O'Brien"]]
+  assert.equal(csvTable.serializeDelimitedTable(headers, rows, ','), "id,name\n1,Alice\n002,O'Brien")
+  assert.match(csvTable.tableToMarkdown(headers, rows), /\| id \| name \|/)
+  assert.equal(JSON.parse(csvTable.tableToJson(headers, rows))[1].id, '002')
+  const sql = csvTable.tableToSqlInsert(headers, rows, 'users')
+  assert.match(sql, /VALUES \(1, 'Alice'\);/)
+  assert.match(sql, /VALUES \('002', 'O''Brien'\);/)
+})

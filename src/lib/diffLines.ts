@@ -82,3 +82,47 @@ export function computeLineDiff(leftText: string, rightText: string): DiffResult
 
   return { lines, added, removed }
 }
+
+export interface InlineSegment {
+  text: string
+  kind: 'equal' | 'del' | 'add'
+}
+
+export function computeInlineDiff(oldStr: string, newStr: string): {
+  left: InlineSegment[]
+  right: InlineSegment[]
+} {
+  if (oldStr === newStr) {
+    return {
+      left: [{ text: oldStr, kind: 'equal' }],
+      right: [{ text: newStr, kind: 'equal' }],
+    }
+  }
+  let pre = 0
+  const minLen = Math.min(oldStr.length, newStr.length)
+  while (pre < minLen && oldStr.charCodeAt(pre) === newStr.charCodeAt(pre)) {
+    pre += 1
+  }
+  let suf = 0
+  while (
+    suf < minLen - pre &&
+    oldStr.charCodeAt(oldStr.length - 1 - suf) === newStr.charCodeAt(newStr.length - 1 - suf)
+  ) {
+    suf += 1
+  }
+  const left: InlineSegment[] = []
+  const right: InlineSegment[] = []
+  if (pre > 0) {
+    left.push({ text: oldStr.slice(0, pre), kind: 'equal' })
+    right.push({ text: newStr.slice(0, pre), kind: 'equal' })
+  }
+  const midOld = oldStr.slice(pre, oldStr.length - suf)
+  const midNew = newStr.slice(pre, newStr.length - suf)
+  if (midOld) left.push({ text: midOld, kind: 'del' })
+  if (midNew) right.push({ text: midNew, kind: 'add' })
+  if (suf > 0) {
+    left.push({ text: oldStr.slice(oldStr.length - suf), kind: 'equal' })
+    right.push({ text: newStr.slice(newStr.length - suf), kind: 'equal' })
+  }
+  return { left, right }
+}
