@@ -2,7 +2,12 @@
 
 > A lightweight, ultra-fast, cross-platform text & code editor with a **Liquid Glass** interface — built for **macOS, Windows, and Linux** as a modern Notepad++ & Sublime Text alternative.
 
-## Highlights in v1.3.0
+## Highlights in v1.4.0
+
+- **Huge-File Streaming Mode (>25MB up to 1GB+)**: Instant 0.1s opening via Rust chunked reader with offset slider, Tail jump, and full-file streaming search.
+- **Editor Visual Power**: **Rainbow Brackets**, **inline Color Swatches** (`#RRGGBB`/`rgb()`), optional **Canvas Minimap**, **Multi-Cursor (`Alt+J` / `Alt+Drag`)**, **Vertical Indent Guides**, and per-tab full **Undo/Redo & Fold State**.
+- **Lightweight Git Awareness**: Status-bar Git branch pill, FileTree `M`/`U`/`A` status badges, and one-click **Diff with Git HEAD**.
+- **Window State & FileTree CRUD**: Remembers window size/maximized state, sidebar width & workspace folder; right-click FileTree to create, rename, or delete files/folders.
 
 - **4 Crafted Liquid Glass Themes**: Switch seamlessly between **Obsidian Dark**, **Nord Frost**, **Paper Warm Light**, and **Crystal Pure Light** in Preferences (`Ctrl/Cmd + ,`) — plus custom **Font Family** (Mono / Sans / Serif), **Line Height**, **Tab Size**, and **Auto-Save**.
 - **Distraction-Free Workspace & Zen Mode (`F11`)**:

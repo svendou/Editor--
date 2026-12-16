@@ -2,7 +2,7 @@
 
 use chardetng::EncodingDetector;
 use encoding_rs::Encoding;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
@@ -1082,6 +1082,14 @@ async fn git_show_head(file_path: String) -> Result<String, String> {
         .ok_or_else(|| "File not committed in Git HEAD yet".to_string())
 }
 
+
+#[derive(Serialize, Deserialize)]
+struct WindowState {
+    width: u32,
+    height: u32,
+    maximized: bool,
+}
+
 fn main() {
     let initial_files: Vec<String> = std::env::args()
         .skip(1)
@@ -1112,11 +1120,42 @@ fn main() {
         }))
         .manage(PendingFiles(Mutex::new(initial_files)))
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            if let (Ok(dir), Some(win)) = (app.path().app_data_dir(), app.get_webview_window("main")) {
+                let state_path = dir.join("window-state.json");
+                if let Ok(raw) = std::fs::read_to_string(&state_path) {
+                    if let Ok(st) = serde_json::from_str::<WindowState>(&raw) {
+                        if st.width >= 600 && st.height >= 400 && st.width <= 4096 && st.height <= 2560 {
+                            let _ = win.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(st.width, st.height)));
+                        }
+                        if st.maximized {
+                            let _ = win.maximize();
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 for path in paths {
                     if path.is_file() {
                         dispatch_open_path(window.app_handle(), &clean_os_path(&path));
+                    }
+                }
+            } else if let tauri::WindowEvent::CloseRequested { .. } = event {
+                if let Ok(dir) = window.app_handle().path().app_data_dir() {
+                    let _ = std::fs::create_dir_all(&dir);
+                    if let Ok(sz) = window.inner_size() {
+                        let maximized = window.is_maximized().unwrap_or(false);
+                        let st = WindowState {
+                            width: sz.width,
+                            height: sz.height,
+                            maximized,
+                        };
+                        if let Ok(json) = serde_json::to_string(&st) {
+                            let _ = std::fs::write(dir.join("window-state.json"), json);
+                        }
                     }
                 }
             }
