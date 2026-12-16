@@ -95,7 +95,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '1.5.6'
+const APP_VERSION = '1.6.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -1008,7 +1008,7 @@ function App() {
 
   const handleEditorPaste = useCallback(
     (e: React.ClipboardEvent) => {
-      if (!isMarkdown || !isTauri() || !current.path) return
+      if (current.language !== 'Markdown' || !isTauri() || !current.path) return
       const items = e.clipboardData?.items
       if (!items) return
       let imgFile: File | null = null
@@ -1045,7 +1045,7 @@ function App() {
       }
       reader.readAsDataURL(imgFile)
     },
-    [current.path, insertTextAtCursor, isMarkdown, locale, notify]
+    [current.language, current.path, insertTextAtCursor, locale, notify]
   )
 
   const wrapSelectionWith = useCallback(

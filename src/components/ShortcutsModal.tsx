@@ -52,6 +52,7 @@ export function ShortcutsModal({ open, locale, mac, onClose }: ShortcutsModalPro
         [zh ? '合并行 / 行过滤工具箱' : 'Join / Line Studio', `${M}J / ${S}${M}L`],
         [zh ? '智能格式化文档' : 'Format Document', `${A}${S}F`],
         [zh ? '插入日期时间' : 'Insert Date / Time', 'F5'],
+        [zh ? '运行当前脚本' : 'Run Current Script', 'F6'],
         [zh ? '切换书签 / 跳转书签' : 'Toggle / Next Bookmark', `${M}F2 / F2`],
       ],
     },

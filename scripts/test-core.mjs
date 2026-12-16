@@ -22,6 +22,7 @@ const diffLines = loadLib('diffLines')
 const renderMarkdown = loadLib('renderMarkdown')
 const validateSyntax = loadLib('validateSyntax')
 const searchEngine = loadLib('searchEngine')
+const snippets = loadLib('snippets')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -134,4 +135,16 @@ test('searchEngine: normal, wholeWord, extended & regex matching', () => {
   const reHits = searchEngine.findMatches('id=12 id=345', 'id=\\d+', true, false, 'regex', false)
   assert.equal(reHits.length, 2)
   assert.equal(reHits[1].text, 'id=345')
+})
+
+
+test('snippets: expands date, datetime, filename & uuid variables', () => {
+  const fixed = new Date(2026, 11, 16, 9, 5, 3)
+  const out = snippets.expandSnippetTemplate('File={{filename}} Date={{date}} DT={{datetime}} ID={{uuid}}', {
+    filename: 'app.py',
+    now: fixed,
+    uuid: 'abc-123',
+  })
+  assert.equal(out, 'File=app.py Date=2026-12-16 DT=2026-12-16 09:05:03 ID=abc-123')
+  assert.ok(snippets.BUILTIN_SNIPPETS.length >= 5)
 })

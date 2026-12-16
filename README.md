@@ -2,7 +2,7 @@
 
 > A lightweight, ultra-fast, cross-platform text & code editor with a **Liquid Glass** interface — built for **macOS, Windows, and Linux** as a modern Notepad++ & Sublime Text alternative.
 
-## Highlights in v1.5.0
+## Highlights in v1.6.0
 
 - **Huge-File Streaming Mode (>25MB up to 1GB+)**: Instant 0.1s opening via Rust chunked reader with offset slider, Tail jump, and full-file streaming search.
 - **Editor Visual Power**: **Rainbow Brackets**, **inline Color Swatches** (`#RRGGBB`/`rgb()`), optional **Canvas Minimap**, **Multi-Cursor (`Alt+J` / `Alt+Drag`)**, **Vertical Indent Guides**, and per-tab full **Undo/Redo & Fold State**.
