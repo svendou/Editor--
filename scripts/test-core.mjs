@@ -192,6 +192,17 @@ test('rust integrity: all modules clean (LF/CRLF safe), pub commands match handl
     const rs = readFileSync(resolve(rsDir, file), 'utf8')
     assert.equal(/\r(?!\n)/.test(rs), false, `${file} must not contain bare CR bytes`)
     assert.equal(/b'[^'\\]*[\r\n]/.test(rs), false, `${file} has unescaped CR/LF in byte literal`)
+    const rsLines = rs.replace(/\r\n/g, '\n').split('\n')
+    for (let li = 0; li < rsLines.length; li++) {
+      if (/^\s*#\[(derive|serde)\(/.test(rsLines[li])) {
+        let next = li + 1
+        while (next < rsLines.length && /^\s*#\[/.test(rsLines[next])) next++
+        assert.ok(
+          next < rsLines.length && /^\s*(?:pub\s+)?(?:struct|enum)\s+/.test(rsLines[next]),
+          `${file}:${li + 1} has orphaned derive/serde attribute`
+        )
+      }
+    }
     for (const m of rs.matchAll(/#\[tauri::command\]\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)/g)) {
       if (file !== 'main.rs') {
         assert.match(

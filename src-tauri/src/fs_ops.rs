@@ -5,6 +5,8 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 use tauri_plugin_dialog::DialogExt;
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OpenedFile {
     path: String,
     name: String,
@@ -295,6 +297,8 @@ pub async fn open_external_url(url: String) -> Result<(), String> {
 }
 
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TreeEntry {
     name: String,
     path: String,
@@ -372,9 +376,6 @@ pub async fn reveal_in_explorer(path: String) -> Result<(), String> {
 }
 
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-
 #[tauri::command]
 pub async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -438,9 +439,6 @@ pub fn delete_fs_entry(path: String) -> Result<(), String> {
     Ok(())
 }
 
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 
 pub fn decode_base64_simple(input: &str) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(input.len() * 3 / 4);

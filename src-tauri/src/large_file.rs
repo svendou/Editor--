@@ -1,6 +1,8 @@
 use serde::Serialize;
 use std::path::Path;
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HexRow {
     offset: String,
     hex: String,
@@ -56,6 +58,8 @@ pub async fn read_file_hex(path: String, max_bytes: Option<usize>) -> Result<Hex
 }
 
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FileChunk {
     text: String,
     offset: u64,
@@ -146,5 +150,3 @@ pub async fn search_large_file(
 }
 
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]

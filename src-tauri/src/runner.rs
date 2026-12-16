@@ -1,6 +1,8 @@
 use serde::Serialize;
 use std::path::Path;
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ScriptRunResult {
     stdout: String,
     stderr: String,

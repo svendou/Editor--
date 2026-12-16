@@ -1,7 +1,9 @@
 use crate::fs_ops::clean_os_path;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::path::Path;
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GitStatusInfo {
     is_repo: bool,
     branch: String,
@@ -92,4 +94,3 @@ pub async fn git_show_head(file_path: String) -> Result<String, String> {
 }
 
 
-#[derive(Serialize, Deserialize)]

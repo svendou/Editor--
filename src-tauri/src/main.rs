@@ -70,18 +70,13 @@ fn window_close(window: tauri::WebviewWindow) -> Result<(), String> {
 }
 
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-
+#[derive(Serialize, Deserialize)]
 struct WindowState {
     width: u32,
     height: u32,
     maximized: bool,
 }
 
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 
 #[tauri::command]
 async fn open_new_window(app: tauri::AppHandle, file_path: Option<String>) -> Result<(), String> {

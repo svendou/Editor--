@@ -2,6 +2,8 @@ use crate::fs_ops::{clean_os_path, decode_bytes_auto, write_file_internal};
 use serde::Serialize;
 use std::path::Path;
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DirSearchHit {
     path: String,
     name: String,
@@ -117,9 +119,6 @@ pub fn collect_files_recursive(dir: &Path, include_subdirs: bool, filters: &[Str
     }
 }
 
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 
 #[tauri::command]
 pub async fn search_in_directory(
