@@ -16,6 +16,7 @@ interface SettingsModalProps {
   showWhitespace: boolean
   autoSave: boolean
   showMinimap: boolean
+  keymapPreset: 'notepadpp' | 'vscode'
   onThemeChange: (t: ThemeId) => void
   onLocaleChange: (l: Locale) => void
   onFontSizeChange: (s: number) => void
@@ -26,6 +27,7 @@ interface SettingsModalProps {
   onShowWhitespaceChange: (v: boolean) => void
   onAutoSaveChange: (v: boolean) => void
   onShowMinimapChange: (v: boolean) => void
+  onKeymapPresetChange: (k: 'notepadpp' | 'vscode') => void
   onClose: () => void
 }
 
@@ -121,6 +123,24 @@ export function SettingsModal(props: SettingsModalProps) {
             value={props.lineHeight}
             onChange={(e) => props.onLineHeightChange(Number(e.target.value))}
           />
+        </div>
+
+        <div className="settings-row">
+          <span>{zh ? '快捷键风格' : 'Keymap Preset'}</span>
+          <div className="seg-pill">
+            <button
+              className={props.keymapPreset === 'notepadpp' ? 'active' : ''}
+              onClick={() => props.onKeymapPresetChange('notepadpp')}
+            >
+              Notepad++
+            </button>
+            <button
+              className={props.keymapPreset === 'vscode' ? 'active' : ''}
+              onClick={() => props.onKeymapPresetChange('vscode')}
+            >
+              VS Code
+            </button>
+          </div>
         </div>
 
         <div className="settings-row">

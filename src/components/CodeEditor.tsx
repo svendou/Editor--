@@ -45,6 +45,7 @@ interface CodeEditorProps {
   readOnly?: boolean
   showMinimap?: boolean
   errorLine?: number | null
+  keymapPreset?: 'notepadpp' | 'vscode'
   gotoLine: { line: number; seq: number } | null
   selectionRange: { from: number; to: number } | null
   searchHighlights: SearchHighlightPayload | null
@@ -472,25 +473,34 @@ const selectNextOccurrenceCmd: Command = (view) => {
   return true
 }
 
-const notepadPPKeymap = keymap.of([
-  { key: 'Alt-j', run: selectNextOccurrenceCmd },
-  { key: 'Mod-Shift-d', run: selectNextOccurrenceCmd },
-  indentWithTab,
-  { key: 'Mod-d', run: copyLineDown },
-  { key: 'Mod-l', run: deleteLine },
-  { key: 'Mod-Shift-k', run: deleteLine },
-  { key: 'Mod-Enter', run: insertLineBelowCmd },
-  { key: 'Mod-Shift-Enter', run: insertLineAboveCmd },
-  { key: 'Mod-Shift-ArrowUp', run: moveLineUp },
-  { key: 'Mod-Shift-ArrowDown', run: moveLineDown },
-  { key: 'Alt-ArrowUp', run: moveLineUp },
-  { key: 'Alt-ArrowDown', run: moveLineDown },
-  { key: 'Mod-q', run: toggleComment },
-  { key: 'Mod-/', run: toggleComment },
-  { key: 'Mod-u', run: transformSelectionCase(false) },
-  { key: 'Mod-Shift-u', run: transformSelectionCase(true) },
-  { key: 'Mod-j', run: joinLinesCmd },
-])
+function createEditorKeymap(preset: 'notepadpp' | 'vscode'): Extension {
+  return keymap.of([
+    indentWithTab,
+    { key: 'Alt-j', run: selectNextOccurrenceCmd },
+    ...(preset === 'vscode'
+      ? [
+          { key: 'Mod-d', run: selectNextOccurrenceCmd },
+          { key: 'Alt-Shift-ArrowDown', run: copyLineDown },
+        ]
+      : [
+          { key: 'Mod-Shift-d', run: selectNextOccurrenceCmd },
+          { key: 'Mod-d', run: copyLineDown },
+        ]),
+    { key: 'Mod-l', run: deleteLine },
+    { key: 'Mod-Shift-k', run: deleteLine },
+    { key: 'Mod-Enter', run: insertLineBelowCmd },
+    { key: 'Mod-Shift-Enter', run: insertLineAboveCmd },
+    { key: 'Mod-Shift-ArrowUp', run: moveLineUp },
+    { key: 'Mod-Shift-ArrowDown', run: moveLineDown },
+    { key: 'Alt-ArrowUp', run: moveLineUp },
+    { key: 'Alt-ArrowDown', run: moveLineDown },
+    { key: 'Mod-q', run: toggleComment },
+    { key: 'Mod-/', run: toggleComment },
+    { key: 'Mod-u', run: transformSelectionCase(false) },
+    { key: 'Mod-Shift-u', run: transformSelectionCase(true) },
+    { key: 'Mod-j', run: joinLinesCmd },
+  ])
+}
 
 const FONT_STACKS: Record<'mono' | 'sans' | 'serif', string> = {
   mono: "'SF Mono', 'JetBrains Mono', 'Cascadia Code', Menlo, Consolas, ui-monospace, monospace",
@@ -616,6 +626,7 @@ export function CodeEditor({
   readOnly = false,
   showMinimap = false,
   errorLine = null,
+  keymapPreset = 'notepadpp',
   gotoLine,
   selectionRange,
   searchHighlights,
@@ -635,6 +646,7 @@ export function CodeEditor({
   const indentComp = useRef(new Compartment())
   const wsComp = useRef(new Compartment())
   const readOnlyComp = useRef(new Compartment())
+  const keymapComp = useRef(new Compartment())
   const onChangeRef = useRef(onChange)
   const onCursorRef = useRef(onCursorChange)
   const onScrollRatioRef = useRef(onScrollRatio)
@@ -675,7 +687,7 @@ export function CodeEditor({
       basicSetup,
       rectangularSelection(),
       crosshairCursor(),
-      notepadPPKeymap,
+      keymapComp.current.of(createEditorKeymap(keymapPreset)),
       searchHighlightField,
       markHighlightField,
       bookmarkField,
@@ -832,6 +844,12 @@ export function CodeEditor({
     if (!view) return
     view.dispatch({ effects: setErrorLine.of(errorLine ?? null) })
   }, [errorLine, tabId])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({ effects: keymapComp.current.reconfigure(createEditorKeymap(keymapPreset)) })
+  }, [keymapPreset])
 
   useEffect(() => {
     const view = viewRef.current

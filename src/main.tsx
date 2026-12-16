@@ -22,6 +22,7 @@ import { MacroModal, runMacroSteps, type MacroStep } from './components/MacroMod
 import { QuickOpenModal, type QuickItem } from './components/QuickOpenModal'
 import { SettingsModal, type ThemeId } from './components/SettingsModal'
 import { ShortcutsModal } from './components/ShortcutsModal'
+import { SnippetsModal } from './components/SnippetsModal'
 import { FindDialog, type FindTab, type SearchMode } from './components/FindDialog'
 import { ChunkViewer } from './components/ChunkViewer'
 import { HexView } from './components/HexView'
@@ -147,6 +148,10 @@ function App() {
   const [showStats, setShowStats] = useState(false)
   const [showLineTools, setShowLineTools] = useState(false)
   const [showMacro, setShowMacro] = useState(false)
+  const [showSnippets, setShowSnippets] = useState(false)
+  const [keymapPreset, setKeymapPreset] = useState<'notepadpp' | 'vscode'>(() =>
+    localStorage.getItem('editormm-keymap') === 'vscode' ? 'vscode' : 'notepadpp'
+  )
   const [showHex, setShowHex] = useState(false)
   const [docHashes, setDocHashes] = useState<{ sha256: string; sha1: string } | null>(null)
   const [syntaxIssue, setSyntaxIssue] = useState<SyntaxIssue | null>(null)
@@ -303,6 +308,10 @@ function App() {
   useEffect(() => {
     localStorage.setItem('editormm-minimap', String(showMinimap))
   }, [showMinimap])
+
+  useEffect(() => {
+    localStorage.setItem('editormm-keymap', keymapPreset)
+  }, [keymapPreset])
 
   useEffect(() => {
     localStorage.setItem('editormm-tab-size', String(tabSize))
@@ -2339,6 +2348,7 @@ function App() {
       { id: 'linetools', category: t.menuEdit, label: t.lineTools, shortcut: mac ? '⇧⌘L' : 'Ctrl+Shift+L', run: () => setShowLineTools(true) },
       { id: 'macro', category: t.menuEdit, label: t.macroStudio, run: () => setShowMacro(true) },
       { id: 'runscript', category: t.menuEdit, label: t.runScriptCmd, shortcut: 'F6', run: () => void handleRunScript() },
+      { id: 'snippets', category: t.menuEdit, label: t.snippetsStudio, run: () => setShowSnippets(true) },
       { id: 'sort', category: t.menuEdit, label: t.sortLines, run: () => runTool('sort') },
       { id: 'dedupe', category: t.menuEdit, label: t.dedupeLines, run: () => runTool('dedupe') },
       { id: 'remempty', category: t.menuEdit, label: t.removeEmpty, run: () => runTool('removeEmpty') },
@@ -2628,6 +2638,8 @@ function App() {
                 <div className="menu-sec-lbl">{locale === 'zh' ? '行处理与书签' : 'Lines & Bookmarks'}</div>
                 <button onClick={() => { setOpenMenu(null); setShowLineTools(true) }}><span>{t.lineTools}</span><kbd>{mac ? '⇧⌘L' : 'Ctrl+Shift+L'}</kbd></button>
                 <button onClick={() => { setOpenMenu(null); setShowMacro(true) }}><span>{t.macroStudio}</span></button>
+                <button onClick={() => { setOpenMenu(null); setShowSnippets(true) }}><span>{t.snippetsStudio}</span></button>
+                <button onClick={() => void handleRunScript()}><span>{t.runScriptCmd}</span><kbd>F6</kbd></button>
                 <button onClick={() => runTool('sort')}><span>{t.sortLines}</span></button>
                 <button onClick={() => runTool('dedupe')}><span>{t.dedupeLines}</span></button>
                 <button onClick={() => runTool('removeEmpty')}><span>{t.removeEmpty}</span></button>
@@ -2913,6 +2925,14 @@ function App() {
           onExecute={handleRunMacro}
         />
 
+        <SnippetsModal
+          open={showSnippets}
+          locale={locale}
+          filename={current.name}
+          onClose={() => setShowSnippets(false)}
+          onInsert={insertTextAtCursor}
+        />
+
         <QuickOpenModal
           open={quickMode !== null}
           mode={quickMode ?? 'files'}
@@ -2941,6 +2961,7 @@ function App() {
           showWhitespace={showWhitespace}
           autoSave={autoSave}
           showMinimap={showMinimap}
+          keymapPreset={keymapPreset}
           onThemeChange={setTheme}
           onLocaleChange={setLocale}
           onFontSizeChange={setFontSize}
@@ -2951,6 +2972,7 @@ function App() {
           onShowWhitespaceChange={setShowWhitespace}
           onAutoSaveChange={setAutoSave}
           onShowMinimapChange={setShowMinimap}
+          onKeymapPresetChange={setKeymapPreset}
           onClose={() => setShowSettings(false)}
         />
 
@@ -3292,6 +3314,7 @@ function App() {
             readOnly={Boolean(current.readOnly)}
             showMinimap={showMinimap}
             errorLine={syntaxIssue?.line ?? null}
+            keymapPreset={keymapPreset}
             gotoLine={gotoLine}
             selectionRange={selectionRange}
             searchHighlights={searchHighlights}

@@ -4200,3 +4200,31 @@ input[type='number']::-webkit-outer-spin-button {
 .script-empty {
   color: var(--text-muted);
 }
+
+
+.snippet-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: var(--glass-pill);
+}
+
+.snippet-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--text-main);
+  font-family: var(--mono-font);
+  font-size: 12px;
+  resize: vertical;
+  outline: none;
+}
+
+.app:not(.dark) .snippet-textarea {
+  background: rgba(255, 255, 255, 0.82);
+}
