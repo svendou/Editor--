@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 writeFileSync(resolve('.test-dist', 'package.json'), '{"type":"commonjs"}\n')
@@ -147,4 +147,34 @@ test('snippets: expands date, datetime, filename & uuid variables', () => {
   })
   assert.equal(out, 'File=app.py Date=2026-12-16 DT=2026-12-16 09:05:03 ID=abc-123')
   assert.ok(snippets.BUILTIN_SNIPPETS.length >= 5)
+})
+
+
+test('devTools.computeSelectionStats: sums numbers in selection', () => {
+  assert.equal(devTools.computeSelectionStats('only 42'), null)
+  const st = devTools.computeSelectionStats('item1: 10.5\nitem2: 20\nitem3: -0.5')
+  assert.deepEqual(st, { count: 3, sum: 30, avg: 10 })
+})
+
+test('renderMarkdown: renders remote and local relative images', () => {
+  const html = renderMarkdown.renderMarkdown('![shot](assets/img-1.png) ![web](https://example.com/a.png)')
+  assert.match(html, /data-local-src="assets\/img-1\.png"/)
+  assert.match(html, /src="https:\/\/example\.com\/a\.png"/)
+})
+
+test('rust integrity: no raw CR bytes, no broken byte literals, commands match handlers & tauri.ts', () => {
+  const rs = readFileSync(resolve('src-tauri/src/main.rs'), 'utf8')
+  assert.equal(rs.includes('\r'), false, 'src-tauri/src/main.rs must not contain raw CR bytes')
+  assert.equal(/b'[^'\\]*\n/.test(rs), false, 'src-tauri/src/main.rs has unescaped newline in byte literal')
+
+  const cmds = new Set([...rs.matchAll(/#\[tauri::command\]\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)/g)].map((m) => m[1]))
+  const hm = rs.match(/tauri::generate_handler!\[([\s\S]*?)\]/)
+  assert.ok(hm, 'generate_handler! macro not found')
+  const handlers = new Set([...hm[1].matchAll(/\b([a-z_][a-z0-9_]*)\b/g)].map((m) => m[1]))
+  assert.deepEqual([...cmds].sort(), [...handlers].sort())
+
+  const tauriTs = readFileSync(resolve('src/lib/tauri.ts'), 'utf8')
+  for (const m of tauriTs.matchAll(/tauriInvoke(?:<[^>]+>)?\(\s*'([a-z0-9_]+)'/g)) {
+    assert.ok(cmds.has(m[1]), `tauri.ts invokes unknown Rust command: ${m[1]}`)
+  }
 })

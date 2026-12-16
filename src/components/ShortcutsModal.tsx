@@ -18,7 +18,7 @@ export function ShortcutsModal({ open, locale, mac, onClose }: ShortcutsModalPro
     {
       title: zh ? '文件与工作区' : 'Files & Workspace',
       items: [
-        [zh ? '新建标签' : 'New Tab', `${M}N`],
+        [zh ? '新建标签 / 独立窗口' : 'New Tab / Window', `${M}N / ${S}${M}N`],
         [zh ? '打开文件' : 'Open File', `${M}O`],
         [zh ? '快捷打开文件' : 'Quick Open File', `${M}P`],
         [zh ? '保存 / 另存为' : 'Save / Save As', `${M}S / ${S}${M}S`],
