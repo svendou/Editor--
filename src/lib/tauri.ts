@@ -139,6 +139,15 @@ export async function minimizeWindow(): Promise<void> {
   if (isTauri()) await tauriInvoke<void>('window_minimize')
 }
 
+export async function isWindowMaximized(): Promise<boolean> {
+  if (!isTauri()) return false
+  try {
+    return await tauriInvoke<boolean>('window_is_maximized')
+  } catch {
+    return false
+  }
+}
+
 export async function toggleMaximizeWindow(): Promise<boolean> {
   if (isTauri()) return tauriInvoke<boolean>('window_toggle_maximize')
   return false

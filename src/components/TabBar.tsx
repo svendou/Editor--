@@ -1,13 +1,24 @@
+import { useCallback, useEffect, useState } from 'react'
 import { Lock, Minus, Pin, Plus, Square, X } from 'lucide-react'
 import type { Locale } from '../lib/i18n'
 import {
   closeWindow,
   isTauri,
+  isWindowMaximized,
   minimizeWindow,
   startWindowDragging,
   toggleMaximizeWindow,
 } from '../lib/tauri'
 import type { Tab } from '../types/editor'
+
+function RestoreIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.25">
+      <rect x="1.5" y="3.5" width="7" height="7" rx="1" />
+      <path d="M3.5 3.5V2.2A.7.7 0 0 1 4.2 1.5H9.8A.7.7 0 0 1 10.5 2.2V7.8A.7.7 0 0 1 9.8 8.5H8.5" />
+    </svg>
+  )
+}
 
 interface TabBarProps {
   tabs: Tab[]
@@ -63,21 +74,56 @@ export function TabBar({
   onCommitRename,
   onCancelRename,
 }: TabBarProps) {
+  const [isMaximized, setIsMaximized] = useState(false)
+
+  const syncMaximized = useCallback(() => {
+    if (!isTauri()) return
+    void isWindowMaximized().then((m) => setIsMaximized(m))
+  }, [])
+
+  useEffect(() => {
+    syncMaximized()
+    if (!isTauri()) return
+    let timer: number | null = null
+    const onResize = () => {
+      if (timer !== null) window.clearTimeout(timer)
+      timer = window.setTimeout(syncMaximized, 80)
+    }
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      if (timer !== null) window.clearTimeout(timer)
+    }
+  }, [syncMaximized])
+
+  const handleToggleMaximize = useCallback(async () => {
+    const next = await toggleMaximizeWindow()
+    setIsMaximized(next)
+  }, [])
+
+  const handleEmptyAreaMouseDown = (e: React.MouseEvent<HTMLElement>) => {
+    if (e.target !== e.currentTarget || e.button !== 0) return
+    if (e.detail >= 2) {
+      e.preventDefault()
+      void handleToggleMaximize()
+    } else {
+      void startWindowDragging()
+    }
+  }
+
   return (
     <header
       className="tabstrip"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && e.button === 0) void startWindowDragging()
-      }}
+      onMouseDown={handleEmptyAreaMouseDown}
       onDoubleClick={(e) => {
-        if (e.target === e.currentTarget) void toggleMaximizeWindow()
+        if (e.target === e.currentTarget) void handleToggleMaximize()
       }}
     >
       {isTauri() && mac && (
         <div className="mac-lights">
           <button className="mac-dot red" title={labels.close} onClick={() => void closeWindow()} />
           <button className="mac-dot yellow" title={labels.minimize} onClick={() => void minimizeWindow()} />
-          <button className="mac-dot green" title={labels.maximize} onClick={() => void toggleMaximizeWindow()} />
+          <button className="mac-dot green" title={labels.maximize} onClick={() => void handleToggleMaximize()} />
         </div>
       )}
 
@@ -88,18 +134,17 @@ export function TabBar({
         draggable={false}
         title={`Editor-- v${appVersion}`}
         onMouseDown={(e) => {
-          if (e.button === 0) void startWindowDragging()
+          if (e.button === 0 && e.detail === 1) void startWindowDragging()
+          else if (e.button === 0 && e.detail >= 2) void handleToggleMaximize()
         }}
       />
 
       <div
         ref={tabsScrollRef}
         className="tabs-scroll"
-        onMouseDown={(e) => {
-          if (e.target === e.currentTarget && e.button === 0) void startWindowDragging()
-        }}
+        onMouseDown={handleEmptyAreaMouseDown}
         onDoubleClick={(e) => {
-          if (e.target === e.currentTarget) onCreateTab()
+          if (e.target === e.currentTarget) void handleToggleMaximize()
         }}
         onWheel={(e) => {
           if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
@@ -200,8 +245,12 @@ export function TabBar({
           <button className="win-btn" title={labels.minimize} onClick={() => void minimizeWindow()}>
             <Minus size={13} />
           </button>
-          <button className="win-btn" title={labels.maximize} onClick={() => void toggleMaximizeWindow()}>
-            <Square size={11} />
+          <button
+            className="win-btn"
+            title={isMaximized ? (locale === 'zh' ? '还原' : 'Restore') : labels.maximize}
+            onClick={() => void handleToggleMaximize()}
+          >
+            {isMaximized ? <RestoreIcon /> : <Square size={11} />}
           </button>
           <button className="win-btn close" title={labels.close} onClick={() => void closeWindow()}>
             <X size={13} />

@@ -66,6 +66,11 @@ fn window_toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, String> 
 }
 
 #[tauri::command]
+fn window_is_maximized(window: tauri::WebviewWindow) -> Result<bool, String> {
+    window.is_maximized().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn window_close(window: tauri::WebviewWindow) -> Result<(), String> {
     window.close().map_err(|e| e.to_string())
 }
@@ -196,6 +201,7 @@ fn main() {
             window_start_dragging,
             window_minimize,
             window_toggle_maximize,
+            window_is_maximized,
             window_close,
             open_new_window,
             fs_ops::pick_and_open_file,
