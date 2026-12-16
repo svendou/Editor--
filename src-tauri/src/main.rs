@@ -1191,8 +1191,7 @@ fn decode_base64_simple(input: &str) -> Result<Vec<u8>, String> {
             b'0'..=b'9' => b - b'0' + 52,
             b'+' => 62,
             b'/' => 63,
-            b'=' | b'' | b'
-' | b' ' => continue,
+            b'=' | b'\r' | b'\n' | b' ' => continue,
             _ => return Err("Invalid base64 character".to_string()),
         };
         buf = (buf << 6) | (val as u32);
