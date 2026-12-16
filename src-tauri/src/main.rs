@@ -1221,6 +1221,90 @@ fn save_binary_asset(base_dir: String, rel_dir: String, file_name: String, base6
     Ok(format!("{rel_dir}/{safe_name}"))
 }
 
+
+fn encode_base64_simple(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+#[tauri::command]
+async fn read_image_data_url(base_dir: String, rel_path: String) -> Result<String, String> {
+    let trimmed = rel_path.trim().replace('\\', "/");
+    if trimmed.is_empty() || trimmed.contains("..") {
+        return Err("Invalid relative image path".to_string());
+    }
+    let full = Path::new(&base_dir).join(&trimmed);
+    let meta = std::fs::metadata(&full).map_err(|e| format!("Image not found: {e}"))?;
+    if meta.len() > 15_000_000 {
+        return Err("Image too large (>15MB)".to_string());
+    }
+    let bytes = std::fs::read(&full).map_err(|e| format!("Failed to read image: {e}"))?;
+    let ext = full
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("png")
+        .to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "bmp" => "image/bmp",
+        _ => "image/png",
+    };
+    Ok(format!("data:{mime};base64,{}", encode_base64_simple(&bytes)))
+}
+
+#[tauri::command]
+async fn open_new_window(app: tauri::AppHandle, file_path: Option<String>) -> Result<(), String> {
+    let ts = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let label = format!("win-{ts}");
+    let url = match file_path {
+        Some(p) if !p.trim().is_empty() => {
+            let mut enc = String::new();
+            for b in p.bytes() {
+                if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                    enc.push(b as char);
+                } else {
+                    enc.push_str(&format!("%{:02X}", b));
+                }
+            }
+            tauri::WebviewUrl::App(format!("index.html?open={enc}").into())
+        }
+        _ => tauri::WebviewUrl::App("index.html".into()),
+    };
+    tauri::WebviewWindowBuilder::new(&app, label, url)
+        .title("Editor--")
+        .inner_size(1120.0, 720.0)
+        .min_inner_size(640.0, 420.0)
+        .decorations(false)
+        .build()
+        .map_err(|e| format!("Failed to open window: {e}"))?;
+    Ok(())
+}
+
 fn main() {
     let initial_files: Vec<String> = std::env::args()
         .skip(1)
@@ -1317,6 +1401,8 @@ fn main() {
             git_show_head,
             run_script,
             save_binary_asset,
+            read_image_data_url,
+            open_new_window,
             pick_folder,
             search_in_directory,
             replace_in_directory,

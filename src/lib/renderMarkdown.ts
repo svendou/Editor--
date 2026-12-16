@@ -14,6 +14,15 @@ function renderInline(raw: string): string {
     const idx = codes.push(`<code>${code}</code>`) - 1
     return `\u0000CODE${idx}\u0000`
   })
+  // Images: remote URLs or local relative paths (hydrated via Tauri readImageDataUrl)
+  s = s.replace(
+    /!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g,
+    '<img src="$2" alt="$1" loading="lazy" />'
+  )
+  s = s.replace(
+    /!\[([^\]]*)\]\(([^\s)]+)\)/g,
+    '<img data-local-src="$2" alt="$1" class="md-local-img" />'
+  )
   s = s.replace(
     /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
     '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'

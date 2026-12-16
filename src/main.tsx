@@ -68,6 +68,8 @@ import {
   getStartupFiles,
   gitShowHead,
   gitWorkspaceStatus,
+  openNewWindow,
+  readImageDataUrl,
   runScript,
   saveBinaryAsset,
   type ScriptRunResult,
@@ -688,6 +690,10 @@ function App() {
   )
 
   useEffect(() => {
+    const urlOpen = new URLSearchParams(window.location.search).get('open')
+    if (urlOpen) {
+      void openFileByPath(urlOpen).then((opened) => openOpenedFile(opened)).catch(() => {})
+    }
     void getStartupFiles().then((paths) => {
       for (const path of paths) {
         void openFileByPath(path)
@@ -2093,6 +2099,9 @@ function App() {
       } else if (mod && !e.shiftKey && (k === 'n' || k === 't')) {
         e.preventDefault()
         createTab()
+      } else if (mod && e.shiftKey && k === 'n') {
+        e.preventDefault()
+        void openNewWindow()
       } else if (mod && (k === 'w' || e.key === 'F4')) {
         e.preventDefault()
         requestCloseTab(current.id)
@@ -2256,6 +2265,34 @@ function App() {
     () => (showPreviewPane ? estimateMarkdownReading(current.content) : null),
     [current.content, showPreviewPane]
   )
+
+  const imgCacheRef = useRef<Map<string, string>>(new Map())
+  useEffect(() => {
+    if (!showPreviewPane || !current.path || !isTauri()) return
+    const container = mdPreviewRef.current
+    if (!container) return
+    const sep = current.path.includes('\\') ? '\\' : '/'
+    const idx = current.path.lastIndexOf(sep)
+    if (idx <= 0) return
+    const baseDir = current.path.slice(0, idx)
+    const imgs = Array.from(container.querySelectorAll<HTMLImageElement>('img[data-local-src]'))
+    for (const img of imgs) {
+      const rel = img.getAttribute('data-local-src')
+      if (!rel) continue
+      const cacheKey = `${baseDir}::${rel}`
+      const cached = imgCacheRef.current.get(cacheKey)
+      if (cached) {
+        img.src = cached
+        continue
+      }
+      void readImageDataUrl(baseDir, rel)
+        .then((dataUrl) => {
+          imgCacheRef.current.set(cacheKey, dataUrl)
+          img.src = dataUrl
+        })
+        .catch(() => {})
+    }
+  }, [current.path, previewHtml, showPreviewPane])
   const displayLang = (lang: string) => (lang === 'Plain Text' ? t.plainText : lang)
 
   const currentSymbols = useMemo(
@@ -2361,6 +2398,7 @@ function App() {
   const paletteCommands: PaletteCommand[] = useMemo(
     () => [
       { id: 'new', category: t.menuFile, label: t.newTab, shortcut: mac ? '⌘N' : 'Ctrl+N', run: createTab },
+      { id: 'newwin', category: t.menuFile, label: t.newWindow, shortcut: mac ? '⇧⌘N' : 'Ctrl+Shift+N', run: () => void openNewWindow() },
       { id: 'quickopen', category: t.menuFile, label: t.quickOpen, shortcut: mac ? '⌘P' : 'Ctrl+P', run: () => setQuickMode('files') },
       { id: 'gotosym', category: t.menuEdit, label: t.gotoSymbol, shortcut: mac ? '⌘R' : 'Ctrl+R', run: () => setQuickMode('symbols') },
       { id: 'prefs', category: t.menuView, label: t.preferences, shortcut: mac ? '⌘,' : 'Ctrl+,', run: () => setShowSettings(true) },
@@ -2543,6 +2581,7 @@ function App() {
               <div className="menu-dropdown glass-float">
                 <button onClick={createTab}><span>{t.newTab}</span><kbd>{mac ? '⌘N' : 'Ctrl+N'}</kbd></button>
                 <button onClick={() => { setOpenMenu(null); setQuickMode('files') }}><span>{t.quickOpen}</span><kbd>{mac ? '⌘P' : 'Ctrl+P'}</kbd></button>
+                <button onClick={() => { setOpenMenu(null); void openNewWindow() }}><span>{t.newWindow}</span><kbd>{mac ? '⇧⌘N' : 'Ctrl+Shift+N'}</kbd></button>
                 <button onClick={() => void createTabFromClipboard()}><span>{t.newTabFromClipboard}</span></button>
                 <button onClick={() => void handleOpenFile()}><span>{t.openFile}</span><kbd>{mac ? '⌘O' : 'Ctrl+O'}</kbd></button>
                 <button onClick={() => void handleOpenWorkspaceFolder()}><span>{t.openFolder}</span></button>
@@ -2889,6 +2928,9 @@ function App() {
                 </button>
                 <button onClick={() => void openParentFolderInSidebar(targetTab.path!)}>
                   <span>{t.openParentInSidebar}</span>
+                </button>
+                <button onClick={() => { setTabCtxMenu(null); void openNewWindow(targetTab.path!) }}>
+                  <span>{t.openInNewWindow}</span>
                 </button>
               </>
             )}

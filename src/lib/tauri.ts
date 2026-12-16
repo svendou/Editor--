@@ -322,3 +322,13 @@ export async function saveBinaryAsset(
 ): Promise<string> {
   return tauriInvoke<string>('save_binary_asset', { baseDir, relDir, fileName, base64Data })
 }
+
+
+export async function readImageDataUrl(baseDir: string, relPath: string): Promise<string> {
+  return tauriInvoke<string>('read_image_data_url', { baseDir, relPath })
+}
+
+export async function openNewWindow(filePath?: string): Promise<void> {
+  if (!isTauri()) return
+  await tauriInvoke<void>('open_new_window', { filePath: filePath ?? null })
+}
