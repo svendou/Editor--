@@ -1,0 +1,136 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+const require = createRequire(import.meta.url)
+
+function loadLib(name) {
+  const flat = resolve('.test-dist', `${name}.js`)
+  if (existsSync(flat)) return require(flat)
+  const nested = resolve('.test-dist', 'lib', `${name}.js`)
+  return require(nested)
+}
+
+const yamlJson = loadLib('yamlJson')
+const pythonDict = loadLib('pythonDict')
+const formatCode = loadLib('formatCode')
+const devTools = loadLib('devTools')
+const diffLines = loadLib('diffLines')
+const renderMarkdown = loadLib('renderMarkdown')
+const validateSyntax = loadLib('validateSyntax')
+const searchEngine = loadLib('searchEngine')
+
+test('yamlJson: JSON <-> YAML round-trip', () => {
+  const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
+  const yaml = yamlJson.jsonToYaml(src)
+  assert.match(yaml, /name:\s*Editor--/)
+  assert.match(yaml, /- mac/)
+  const back = JSON.parse(yamlJson.yamlToJson(yaml))
+  assert.equal(back.name, 'Editor--')
+  assert.equal(back.enabled, true)
+  assert.deepEqual(back.tags, ['mac', 'win'])
+})
+
+test('pythonDict: Python dict <-> JSON conversion & format', () => {
+  const py = "{'ok': True, 'empty': None, 'nums': [1, 2, 3,]}"
+  const jsonStr = pythonDict.pythonDictToJson(py)
+  const parsed = JSON.parse(jsonStr)
+  assert.deepEqual(parsed, { ok: true, empty: null, nums: [1, 2, 3] })
+  const formatted = pythonDict.formatPythonDict(py)
+  assert.match(formatted, /'ok': True/)
+  const backPy = pythonDict.jsonToPythonDict('{"a": false, "b": null}')
+  assert.match(backPy, /False/)
+  assert.match(backPy, /None/)
+})
+
+test('formatCode: SQL, XML/HTML & indentation detection', () => {
+  const sql = formatCode.formatSql('select id, name from users where active = 1 order by id')
+  assert.match(sql, /SELECT/)
+  assert.match(sql, /\nFROM/)
+  assert.match(sql, /\nWHERE/)
+  const xml = formatCode.formatXmlHtml('<root><item>1</item><item>2</item></root>')
+  assert.match(xml, /\n  <item>1<\/item>/)
+  assert.equal(formatCode.minifyXmlHtml(xml), '<root><item>1</item><item>2</item></root>')
+  const ind2 = formatCode.detectIndentation('a:\n  b: 1\n  c: 2\n  d: 3\n')
+  assert.deepEqual(ind2, { kind: 'spaces', size: 2 })
+  const indTab = formatCode.detectIndentation('fn main() {\n\ta();\n\tb();\n\tc();\n}\n')
+  assert.deepEqual(indTab, { kind: 'tabs', size: 4 })
+})
+
+test('devTools: Base64, Unicode, JWT, ANSI, CSV->MD, JSON sort, extractors', () => {
+  const b64 = devTools.base64EncodeUtf8('你好 Editor--')
+  assert.equal(devTools.base64DecodeUtf8(b64), '你好 Editor--')
+
+  const uni = devTools.unicodeEscape('中文')
+  assert.equal(uni, '\\u4e2d\\u6587')
+  assert.equal(devTools.unicodeUnescape(uni), '中文')
+
+  assert.equal(devTools.toggleCamelSnake('user_first_name'), 'userFirstName')
+  assert.equal(devTools.toggleCamelSnake('userFirstName'), 'user_first_name')
+
+  assert.equal(devTools.stripAnsiCodes('\u001b[31mERROR\u001b[0m ok'), 'ERROR ok')
+
+  const mdTbl = devTools.csvToMarkdownTable('Name,Score\nAlice,95\nBob,88')
+  assert.match(mdTbl, /\| Name\s+\| Score \|/)
+  assert.match(mdTbl, /\| Alice \| 95\s+\|/)
+
+  const sortedJson = devTools.sortJsonKeys('{"b":1,"a":{"d":2,"c":3}}')
+  assert.ok(sortedJson.indexOf('"a"') < sortedJson.indexOf('"b"'))
+  assert.ok(sortedJson.indexOf('"c"') < sortedJson.indexOf('"d"'))
+
+  const freq = devTools.countLineFrequencies('err\nok\nerr\nerr')
+  assert.match(freq, /^3 × err/)
+
+  assert.equal(devTools.extractUniqueIps('a 10.0.0.1 b 192.168.1.1 a 10.0.0.1'), '10.0.0.1\n192.168.1.1')
+  assert.equal(devTools.extractUniqueUrls('see https://example.com/a. and https://example.com/a'), 'https://example.com/a')
+  assert.equal(devTools.extractUniqueEmails('hi a@b.com, c@d.org, a@b.com'), 'a@b.com\nc@d.org')
+  assert.equal(devTools.linesToSqlIn('a\nb\nc'), "('a', 'b', 'c')")
+})
+
+test('diffLines: computes added and removed counts accurately', () => {
+  const res = diffLines.computeLineDiff('a\nb\nc', 'a\nx\nc\nd')
+  assert.equal(res.added, 2)
+  assert.equal(res.removed, 1)
+  assert.ok(res.lines.some((l) => l.kind === 'equal' && l.text === 'a'))
+  assert.ok(res.lines.some((l) => l.kind === 'del' && l.text === 'b'))
+  assert.ok(res.lines.some((l) => l.kind === 'add' && l.text === 'x'))
+})
+
+test('renderMarkdown: renders alerts, highlight, code copy & reading meta', () => {
+  const html = renderMarkdown.renderMarkdown('> [!NOTE]\n> Hello ==world==\n\n```ts\nconst x = 1\n```')
+  assert.match(html, /md-alert-note/)
+  assert.match(html, /<mark>world<\/mark>/)
+  assert.match(html, /md-copy-btn/)
+  const meta = renderMarkdown.estimateMarkdownReading('你好世界 hello world')
+  assert.equal(meta.words, 6)
+  assert.ok(meta.minutes >= 1)
+})
+
+test('validateSyntax: detects invalid JSON, YAML tabs & XML mismatch', () => {
+  assert.equal(validateSyntax.validateDocumentSyntax('{"a": 1}', 'JSON'), null)
+  const jsonErr = validateSyntax.validateDocumentSyntax('{\n  "a": \n}', 'JSON')
+  assert.ok(jsonErr !== null && jsonErr.line >= 1)
+
+  const yamlErr = validateSyntax.validateDocumentSyntax('a: 1\n\tb: 2', 'YAML')
+  assert.ok(yamlErr !== null && yamlErr.line === 2)
+
+  assert.equal(validateSyntax.validateDocumentSyntax('<root><a/></root>', 'XML'), null)
+  const xmlErr = validateSyntax.validateDocumentSyntax('<root>\n  <a></b>\n</root>', 'XML')
+  assert.ok(xmlErr !== null && xmlErr.line === 2)
+})
+
+test('searchEngine: normal, wholeWord, extended & regex matching', () => {
+  const hits = searchEngine.findMatches('foo bar fooBar\nfoo', 'foo', true, true, 'normal', false)
+  assert.equal(hits.length, 2)
+  assert.equal(hits[0].line, 1)
+  assert.equal(hits[1].line, 2)
+
+  const extHits = searchEngine.findMatches('a\nb\nc', 'a\\nb', true, false, 'extended', false)
+  assert.equal(extHits.length, 1)
+
+  const reHits = searchEngine.findMatches('id=12 id=345', 'id=\\d+', true, false, 'regex', false)
+  assert.equal(reHits.length, 2)
+  assert.equal(reHits[1].text, 'id=345')
+})

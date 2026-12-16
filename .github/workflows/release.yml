@@ -39,6 +39,7 @@ jobs:
             fs.writeFileSync('src-tauri/Cargo.toml', cargo);
           " "$VER"
       - run: npm ci
+      - run: npm test
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}

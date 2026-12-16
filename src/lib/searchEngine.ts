@@ -1,4 +1,4 @@
-import type { SearchMode } from '../components/FindDialog'
+export type SearchMode = 'normal' | 'extended' | 'regex'
 
 export interface MatchItem {
   from: number
