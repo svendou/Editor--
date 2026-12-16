@@ -1,13 +1,13 @@
 {
   "name": "editormm",
   "private": true,
-  "version": "2.2.0",
+  "version": "2.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "tauri": "tauri",
-    "test": "tsc -p tsconfig.app.json --noEmit && tsc --strict --outDir .test-dist --module commonjs --target es2022 --lib es2022,dom --moduleResolution node --esModuleInterop --skipLibCheck src/lib/yamlJson.ts src/lib/pythonDict.ts src/lib/formatCode.ts src/lib/devTools.ts src/lib/diffLines.ts src/lib/renderMarkdown.ts src/lib/validateSyntax.ts src/lib/searchEngine.ts src/lib/snippets.ts src/lib/markdownExport.ts src/lib/logFilter.ts src/lib/dataTree.ts src/lib/csvTable.ts && node --test scripts/test-core.mjs"
+    "test": "tsc -p tsconfig.app.json --noEmit && tsc --strict --outDir .test-dist --module commonjs --target es2022 --lib es2022,dom --moduleResolution node --esModuleInterop --skipLibCheck src/lib/yamlJson.ts src/lib/pythonDict.ts src/lib/formatCode.ts src/lib/devTools.ts src/lib/diffLines.ts src/lib/renderMarkdown.ts src/lib/validateSyntax.ts src/lib/searchEngine.ts src/lib/snippets.ts src/lib/markdownExport.ts src/lib/logFilter.ts src/lib/dataTree.ts src/lib/csvTable.ts src/lib/columnEdit.ts src/lib/regexLab.ts && node --test scripts/test-core.mjs"
   },
   "dependencies": {
     "@codemirror/lang-css": "^6.3.1",

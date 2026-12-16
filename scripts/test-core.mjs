@@ -27,6 +27,8 @@ const markdownExport = loadLib('markdownExport')
 const logFilter = loadLib('logFilter')
 const dataTree = loadLib('dataTree')
 const csvTable = loadLib('csvTable')
+const columnEdit = loadLib('columnEdit')
+const regexLab = loadLib('regexLab')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -298,4 +300,46 @@ test('csvTable: parses RFC 4180 CSV/TSV, sorts numerically, and computes column 
   assert.equal(sorted[2][0], 'Cherry')
   const stats = csvTable.computeColumnStats(parsed.rows, 1)
   assert.deepEqual(stats, { count: 3, sum: 30, avg: 10, min: 2.5, max: 15 })
+})
+
+test('columnEdit: applies prefix/suffix and padded numeric sequences', () => {
+  const outText = columnEdit.applyColumnEdit('a\n\nb', {
+    mode: 'text',
+    prefix: "'",
+    suffix: "',",
+    skipEmpty: true,
+    start: 1,
+    step: 1,
+    padWidth: 0,
+    radix: 10,
+    position: 'start',
+  })
+  assert.equal(outText, "'a',\n\n'b',")
+
+  const outNum = columnEdit.applyColumnEdit('alpha\nbeta', {
+    mode: 'number',
+    prefix: '#',
+    suffix: ' ',
+    skipEmpty: true,
+    start: 1,
+    step: 2,
+    padWidth: 3,
+    radix: 10,
+    position: 'start',
+  })
+  assert.equal(outNum, '#001 alpha\n#003 beta')
+})
+
+test('regexLab: extracts capture groups and computes replacement preview', () => {
+  const res = regexLab.runRegexLab('id=10\nid=25', '(\\w+)=(\\d+)', 'g', '$2:$1')
+  assert.equal(res.matches.length, 2)
+  assert.deepEqual(res.matches[0].groups, ['id', '10'])
+  assert.equal(res.matches[1].line, 2)
+  assert.equal(res.replacedPreview, '10:id\n25:id')
+})
+
+test('dataTree.queryJsonPath: supports wildcards and recursive descent', () => {
+  const doc = { data: { items: [{ id: 1, price: 10 }, { id: 2, price: 20 }] } }
+  assert.deepEqual(dataTree.queryJsonPath(doc, '$.data.items[*].price'), [10, 20])
+  assert.deepEqual(dataTree.queryJsonPath(doc, '..id'), [1, 2])
 })

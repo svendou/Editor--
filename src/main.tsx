@@ -27,6 +27,8 @@ import { ClipboardHistoryModal } from './components/ClipboardHistoryModal'
 import { DataTreeModal } from './components/DataTreeModal'
 import { LogFilterModal } from './components/LogFilterModal'
 import { CsvTableView } from './components/CsvTableView'
+import { ColumnEditModal } from './components/ColumnEditModal'
+import { RegexLabModal } from './components/RegexLabModal'
 import { SessionsModal, loadSessions, persistSessions, type WorkspaceSession } from './components/SessionsModal'
 import { MarkdownPreview } from './components/MarkdownPreview'
 import { OutputDock } from './components/OutputDock'
@@ -110,7 +112,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '2.2.0'
+const APP_VERSION = '2.3.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -172,6 +174,8 @@ function App() {
   const [viewSubMenu, setViewSubMenu] = useState<'theme' | 'diff' | 'zoom' | null>(null)
   const [csvMode, setCsvMode] = useState<'edit' | 'table'>('edit')
   const [showSessions, setShowSessions] = useState(false)
+  const [showColumnEdit, setShowColumnEdit] = useState(false)
+  const [showRegexLab, setShowRegexLab] = useState(false)
   const [sessions, setSessions] = useState<WorkspaceSession[]>(loadSessions)
   const [replacePreview, setReplacePreview] = useState<{ files: Array<{ path: string; name: string; count: number }>; totalHits: number } | null>(null)
   const clipHistory = useClipboardHistory()
@@ -2232,6 +2236,9 @@ function App() {
       } else if (mod && e.shiftKey && k === 'l') {
         e.preventDefault()
         setShowLineTools((v) => !v)
+      } else if (e.altKey && !mod && !e.shiftKey && k === 'c') {
+        e.preventDefault()
+        setShowColumnEdit(true)
       } else if (mod && e.shiftKey && k === 'v') {
         e.preventDefault()
         setMdMode((m) => (m === 'edit' ? 'split' : m === 'split' ? 'preview' : 'edit'))
@@ -2272,6 +2279,8 @@ function App() {
         if (showLogFilter) setShowLogFilter(false)
         if (showDataTree) setShowDataTree(false)
         if (showSessions) setShowSessions(false)
+        if (showColumnEdit) setShowColumnEdit(false)
+        if (showRegexLab) setShowRegexLab(false)
         if (replacePreview) setReplacePreview(null)
         if (showGoto) setShowGoto(false)
         if (pendingCloseId) setPendingCloseId(null)
@@ -2859,6 +2868,9 @@ function App() {
                       <button onClick={() => { setOpenMenu(null); setShowLineTools(true) }}>
                         <span>{t.lineTools}</span><kbd>{mac ? '⇧⌘L' : 'Ctrl+Shift+L'}</kbd>
                       </button>
+                      <button onClick={() => { setOpenMenu(null); setShowColumnEdit(true) }}>
+                        <span>{locale === 'zh' ? '列编辑与递增序号…' : 'Column Editor…'}</span><kbd>{mac ? '⌥C' : 'Alt+C'}</kbd>
+                      </button>
                       <div className="pop-sep" />
                       <button onClick={() => runTool('sort')}><span>{t.sortLines}</span></button>
                       <button onClick={() => runTool('dedupe')}><span>{t.dedupeLines}</span></button>
@@ -2932,6 +2944,12 @@ function App() {
                   onClick={() => { setOpenMenu(null); setShowDataTree(true) }}
                 >
                   <span>{locale === 'zh' ? 'JSON / YAML / Dict 树形结构…' : 'Structured Data Tree…'}</span>
+                </button>
+                <button
+                  onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => { setOpenMenu(null); setShowRegexLab(true) }}
+                >
+                  <span>{locale === 'zh' ? '正则实验室…' : 'Regex Studio…'}</span>
                 </button>
                 <button
                   onMouseEnter={() => setEditSubMenu(null)}
@@ -3194,6 +3212,18 @@ function App() {
                 >
                   <span>{t.copyPath}</span>
                 </button>
+                {workspaceDir && targetTab.path.toLowerCase().startsWith(workspaceDir.toLowerCase()) && (
+                  <button
+                    onClick={async () => {
+                      setTabCtxMenu(null)
+                      const rel = targetTab.path!.slice(workspaceDir.length).replace(/^[\\/]+/, '')
+                      await navigator.clipboard.writeText(rel)
+                      notify(locale === 'zh' ? '已复制相对路径' : 'Copied relative path')
+                    }}
+                  >
+                    <span>{locale === 'zh' ? '复制相对路径' : 'Copy Relative Path'}</span>
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     setTabCtxMenu(null)
@@ -3334,8 +3364,64 @@ function App() {
           content={current.content}
           language={current.language}
           onJumpLine={(line) => setGotoLine({ line, seq: Date.now() })}
+          onExportTab={(title, text) => {
+            const nt: Tab = {
+              id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              name: title,
+              content: text,
+              dirty: true,
+              language: 'Plain Text',
+              encoding: 'UTF-8',
+              lineEnding: 'LF',
+            }
+            setTabs((prev) => [...prev, nt])
+            setActive(nt.id)
+          }}
           onNotify={notify}
           onClose={() => setShowDataTree(false)}
+        />
+
+        <ColumnEditModal
+          open={showColumnEdit}
+          locale={locale}
+          sampleText={cursor.selected > 0 && cursor.selTo > cursor.selFrom ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content}
+          hasSelection={cursor.selected > 0 && cursor.selTo > cursor.selFrom}
+          onApply={(nextText) => {
+            if (cursor.selected > 0 && cursor.selTo > cursor.selFrom) {
+              const updated = current.content.slice(0, cursor.selFrom) + nextText + current.content.slice(cursor.selTo)
+              updateCurrent({ content: updated, dirty: true })
+            } else {
+              updateCurrent({ content: nextText, dirty: true })
+            }
+            notify(locale === 'zh' ? '已应用列编辑' : 'Applied column edit')
+          }}
+          onClose={() => setShowColumnEdit(false)}
+        />
+
+        <RegexLabModal
+          open={showRegexLab}
+          locale={locale}
+          content={current.content}
+          onJumpLine={(line) => setGotoLine({ line, seq: Date.now() })}
+          onApplyReplace={(nextContent) => {
+            updateCurrent({ content: nextContent, dirty: true })
+            notify(locale === 'zh' ? '已应用正则替换' : 'Applied regex replace')
+          }}
+          onExportTab={(title, text) => {
+            const nt: Tab = {
+              id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              name: title,
+              content: text,
+              dirty: true,
+              language: 'Plain Text',
+              encoding: 'UTF-8',
+              lineEnding: 'LF',
+            }
+            setTabs((prev) => [...prev, nt])
+            setActive(nt.id)
+          }}
+          onNotify={notify}
+          onClose={() => setShowRegexLab(false)}
         />
 
         <SessionsModal

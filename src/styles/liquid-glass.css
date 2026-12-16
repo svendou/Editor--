@@ -4667,3 +4667,58 @@ input[type='number']::-webkit-outer-spin-button {
   user-select: none;
   background: rgba(128, 128, 128, 0.04);
 }
+
+/* === v2.3 Column Editor & Regex Studio === */
+.col-num-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.col-num-field input {
+  width: 68px;
+  padding: 4px 8px;
+}
+.col-preview-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.14);
+  padding: 8px 10px;
+}
+.col-preview-lbl {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.col-preview-pre {
+  margin: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  max-height: 210px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--text);
+}
+.rx-m0 {
+  font-weight: 600;
+  color: var(--accent);
+}
+.rx-groups {
+  display: inline-flex;
+  gap: 5px;
+  margin-left: 8px;
+  flex-wrap: wrap;
+}
+.rx-g-pill {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: rgba(192, 132, 252, 0.16);
+  color: #c084fc;
+  border: 1px solid rgba(192, 132, 252, 0.35);
+}
