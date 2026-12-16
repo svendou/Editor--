@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, FilePlus2, Filter, X } from 'lucide-react'
 import { filterLogLines, parseHighlightRules, type HighlightRule } from '../lib/logFilter'
+import { REGEX_PRESETS } from '../lib/templates'
 
 interface LogFilterModalProps {
   open: boolean
@@ -125,6 +126,24 @@ export const LogFilterModal = React.memo(function LogFilterModal({
           >
             ±{contextLines}
           </button>
+        </div>
+
+        <div className="log-controls-row">
+          <span className="log-hl-label">{zh ? '常用预设：' : 'Presets:'}</span>
+          {REGEX_PRESETS.slice(0, 5).map((pr) => (
+            <button
+              key={pr.id}
+              type="button"
+              className="lg-chip"
+              onClick={() => {
+                setQuery(pr.pattern)
+                setIsRegex(true)
+                if (pr.highlights) setHlRaw(pr.highlights)
+              }}
+            >
+              {zh ? pr.labelZh : pr.labelEn}
+            </button>
+          ))}
         </div>
 
         <div className="log-hl-row">

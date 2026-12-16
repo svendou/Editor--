@@ -31,6 +31,7 @@ const columnEdit = loadLib('columnEdit')
 const regexLab = loadLib('regexLab')
 const curlParser = loadLib('curlParser')
 const docHealth = loadLib('docHealth')
+const templates = loadLib('templates')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -393,4 +394,12 @@ test('docHealth: detects hidden chars, sanitizes text, and toggles Markdown chec
   const md = '- [ ] Task A\n- [x] Task B'
   assert.equal(docHealth.toggleMarkdownCheckboxAt(md, 0), '- [x] Task A\n- [x] Task B')
   assert.equal(docHealth.toggleMarkdownCheckboxAt(md, 1), '- [ ] Task A\n- [ ] Task B')
+})
+
+test('templates: provides valid starter file templates and regex presets', () => {
+  assert.ok(templates.FILE_TEMPLATES.length >= 6)
+  assert.ok(templates.REGEX_PRESETS.length >= 6)
+  for (const pr of templates.REGEX_PRESETS) {
+    assert.doesNotThrow(() => new RegExp(pr.pattern, pr.flags))
+  }
 })

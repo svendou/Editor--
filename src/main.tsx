@@ -32,6 +32,7 @@ import { RegexLabModal } from './components/RegexLabModal'
 import { CurlStudioModal } from './components/CurlStudioModal'
 import { DocHealthModal } from './components/DocHealthModal'
 import { toggleMarkdownCheckboxAt } from './lib/docHealth'
+import { FILE_TEMPLATES } from './lib/templates'
 import { SessionsModal, loadSessions, persistSessions, type WorkspaceSession } from './components/SessionsModal'
 import { MarkdownPreview } from './components/MarkdownPreview'
 import { OutputDock } from './components/OutputDock'
@@ -115,7 +116,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '2.5.0'
+const APP_VERSION = '2.6.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -173,7 +174,7 @@ function App() {
   const [showLogFilter, setShowLogFilter] = useState(false)
   const [showDataTree, setShowDataTree] = useState(false)
   const [editSubMenu, setEditSubMenu] = useState<'format' | 'dev' | 'lines' | 'bookmarks' | null>(null)
-  const [fileSubMenu, setFileSubMenu] = useState<'recent' | null>(null)
+  const [fileSubMenu, setFileSubMenu] = useState<'recent' | 'templates' | null>(null)
   const [viewSubMenu, setViewSubMenu] = useState<'theme' | 'diff' | 'zoom' | null>(null)
   const [csvMode, setCsvMode] = useState<'edit' | 'table'>('edit')
   const [showSessions, setShowSessions] = useState(false)
@@ -2691,6 +2692,41 @@ function App() {
                 onMouseLeave={() => setFileSubMenu(null)}
               >
                 <button onMouseEnter={() => setFileSubMenu(null)} onClick={createTab}><span>{t.newTab}</span><kbd>{mac ? '⌘N' : 'Ctrl+N'}</kbd></button>
+                <div
+                  className={'menu-sub-wrap' + (fileSubMenu === 'templates' ? ' active' : '')}
+                  onMouseEnter={() => setFileSubMenu('templates')}
+                >
+                  <button type="button" onClick={() => setFileSubMenu((v) => (v === 'templates' ? null : 'templates'))}>
+                    <span>{locale === 'zh' ? '从模板新建' : 'New from Template'}</span>
+                    <span className="menu-sub-arrow">▸</span>
+                  </button>
+                  {fileSubMenu === 'templates' && (
+                    <div className="menu-submenu glass-float">
+                      {FILE_TEMPLATES.map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          onClick={() => {
+                            setOpenMenu(null)
+                            const nt: Tab = {
+                              id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                              name: tpl.fileName,
+                              content: tpl.content,
+                              dirty: true,
+                              language: tpl.language,
+                              encoding: 'UTF-8',
+                              lineEnding: 'LF',
+                            }
+                            setTabs((prev) => [...prev, nt])
+                            setActive(nt.id)
+                          }}
+                        >
+                          <span>{locale === 'zh' ? tpl.labelZh : tpl.labelEn}</span>
+                          <kbd>{tpl.fileName}</kbd>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => { setOpenMenu(null); setQuickMode('files') }}><span>{t.quickOpen}</span><kbd>{mac ? '⌘P' : 'Ctrl+P'}</kbd></button>
                 <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => { setOpenMenu(null); void openNewWindow() }}><span>{t.newWindow}</span><kbd>{mac ? '⇧⌘N' : 'Ctrl+Shift+N'}</kbd></button>
                 <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => void createTabFromClipboard()}><span>{t.newTabFromClipboard}</span></button>

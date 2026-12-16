@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, FilePlus2, Regex, Replace, X } from 'lucide-react'
 import { runRegexLab } from '../lib/regexLab'
+import { REGEX_PRESETS } from '../lib/templates'
 
 interface RegexLabModalProps {
   open: boolean
@@ -92,6 +93,24 @@ export const RegexLabModal = React.memo(function RegexLabModal({
           <button type="button" className={'lg-chip' + (flagI ? ' active' : '')} onClick={() => setFlagI((v) => !v)}>i</button>
           <button type="button" className={'lg-chip' + (flagM ? ' active' : '')} onClick={() => setFlagM((v) => !v)}>m</button>
           <button type="button" className={'lg-chip' + (flagS ? ' active' : '')} onClick={() => setFlagS((v) => !v)}>s</button>
+        </div>
+
+        <div className="log-controls-row">
+          <span className="log-hl-label">{zh ? '常用正则：' : 'Presets:'}</span>
+          {REGEX_PRESETS.map((pr) => (
+            <button
+              key={pr.id}
+              type="button"
+              className="lg-chip"
+              onClick={() => {
+                setPattern(pr.pattern)
+                setFlagG(pr.flags.includes('g'))
+                setFlagI(pr.flags.includes('i'))
+              }}
+            >
+              {zh ? pr.labelZh : pr.labelEn}
+            </button>
+          ))}
         </div>
 
         <div className="log-controls-row">
