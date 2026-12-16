@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowUpCircle,
@@ -15,31 +15,31 @@ import {
 } from 'lucide-react'
 import { CodeEditor, type CursorInfo } from './components/CodeEditor'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
-import { DiffView } from './components/DiffView'
+const DiffView = lazy(() => import('./components/DiffView').then((m) => ({ default: m.DiffView })))
 import { FileTree } from './components/FileTree'
-import { LineToolsModal } from './components/LineToolsModal'
+const LineToolsModal = lazy(() => import('./components/LineToolsModal').then((m) => ({ default: m.LineToolsModal })))
 import { MacroModal, runMacroSteps, type MacroStep } from './components/MacroModal'
 import { QuickOpenModal, type QuickItem } from './components/QuickOpenModal'
 import { SettingsModal, type ThemeId } from './components/SettingsModal'
-import { ShortcutsModal } from './components/ShortcutsModal'
-import { SnippetsModal } from './components/SnippetsModal'
-import { ClipboardHistoryModal } from './components/ClipboardHistoryModal'
-import { DataTreeModal } from './components/DataTreeModal'
-import { LogFilterModal } from './components/LogFilterModal'
-import { CsvTableView } from './components/CsvTableView'
-import { ColumnEditModal } from './components/ColumnEditModal'
-import { RegexLabModal } from './components/RegexLabModal'
-import { CurlStudioModal } from './components/CurlStudioModal'
-import { DocHealthModal } from './components/DocHealthModal'
-import { ThemeStudioModal } from './components/ThemeStudioModal'
-import { UserScriptsModal } from './components/UserScriptsModal'
-import { CronModal } from './components/CronModal'
-import { ExternalToolsModal } from './components/ExternalToolsModal'
+const ShortcutsModal = lazy(() => import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal })))
+const SnippetsModal = lazy(() => import('./components/SnippetsModal').then((m) => ({ default: m.SnippetsModal })))
+const ClipboardHistoryModal = lazy(() => import('./components/ClipboardHistoryModal').then((m) => ({ default: m.ClipboardHistoryModal })))
+const DataTreeModal = lazy(() => import('./components/DataTreeModal').then((m) => ({ default: m.DataTreeModal })))
+const LogFilterModal = lazy(() => import('./components/LogFilterModal').then((m) => ({ default: m.LogFilterModal })))
+const CsvTableView = lazy(() => import('./components/CsvTableView').then((m) => ({ default: m.CsvTableView })))
+const ColumnEditModal = lazy(() => import('./components/ColumnEditModal').then((m) => ({ default: m.ColumnEditModal })))
+const RegexLabModal = lazy(() => import('./components/RegexLabModal').then((m) => ({ default: m.RegexLabModal })))
+const CurlStudioModal = lazy(() => import('./components/CurlStudioModal').then((m) => ({ default: m.CurlStudioModal })))
+const DocHealthModal = lazy(() => import('./components/DocHealthModal').then((m) => ({ default: m.DocHealthModal })))
+const ThemeStudioModal = lazy(() => import('./components/ThemeStudioModal').then((m) => ({ default: m.ThemeStudioModal })))
+const UserScriptsModal = lazy(() => import('./components/UserScriptsModal').then((m) => ({ default: m.UserScriptsModal })))
+const CronModal = lazy(() => import('./components/CronModal').then((m) => ({ default: m.CronModal })))
+const ExternalToolsModal = lazy(() => import('./components/ExternalToolsModal').then((m) => ({ default: m.ExternalToolsModal })))
 import { maskSensitiveText, renderCodeCardSvg } from './lib/codeCard'
-import { RemoteSshModal } from './components/RemoteSshModal'
-import { ColorStudioModal } from './components/ColorStudioModal'
-import { BaseConverterModal } from './components/BaseConverterModal'
-import { AiAssistantModal } from './components/AiAssistantModal'
+const RemoteSshModal = lazy(() => import('./components/RemoteSshModal').then((m) => ({ default: m.RemoteSshModal })))
+const ColorStudioModal = lazy(() => import('./components/ColorStudioModal').then((m) => ({ default: m.ColorStudioModal })))
+const BaseConverterModal = lazy(() => import('./components/BaseConverterModal').then((m) => ({ default: m.BaseConverterModal })))
+const AiAssistantModal = lazy(() => import('./components/AiAssistantModal').then((m) => ({ default: m.AiAssistantModal })))
 import { exportProfileBundle, importProfileBundle } from './lib/profileSync'
 import { applyCustomThemeToDom, loadCustomTheme, saveCustomTheme, type CustomThemeConfig } from './lib/themeEngine'
 import { toggleMarkdownCheckboxAt } from './lib/docHealth'
@@ -127,7 +127,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '5.0.0'
+const APP_VERSION = '5.1.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -184,7 +184,7 @@ function App() {
   const [showClipHistory, setShowClipHistory] = useState(false)
   const [showLogFilter, setShowLogFilter] = useState(false)
   const [showDataTree, setShowDataTree] = useState(false)
-  const [editSubMenu, setEditSubMenu] = useState<'format' | 'dev' | 'lines' | 'bookmarks' | null>(null)
+  const [editSubMenu, setEditSubMenu] = useState<'format' | 'dev' | 'lines' | 'bookmarks' | 'studios' | null>(null)
   const [fileSubMenu, setFileSubMenu] = useState<'recent' | 'templates' | null>(null)
   const [viewSubMenu, setViewSubMenu] = useState<'theme' | 'diff' | 'zoom' | null>(null)
   const [csvMode, setCsvMode] = useState<'edit' | 'table'>('edit')
@@ -3072,66 +3072,52 @@ function App() {
 
                 <div className="pop-sep" />
 
-                <button
-                  onMouseEnter={() => setEditSubMenu(null)}
-                  onClick={() => { setOpenMenu(null); setShowLogFilter(true) }}
+                {/* Submenu 5: Developer Studios */}
+                <div
+                  className={'menu-sub-wrap' + (editSubMenu === 'studios' ? ' active' : '')}
+                  onMouseEnter={() => setEditSubMenu('studios')}
                 >
-                  <span>{locale === 'zh' ? '日志过滤与多色高亮…' : 'Log Filter & Highlight…'}</span>
-                </button>
-                <button
-                  onMouseEnter={() => setEditSubMenu(null)}
-                  onClick={() => { setOpenMenu(null); setShowDataTree(true) }}
-                >
-                  <span>{locale === 'zh' ? 'JSON / YAML / Dict 树形结构…' : 'Structured Data Tree…'}</span>
-                </button>
-                <button
-                  onMouseEnter={() => setEditSubMenu(null)}
-                  onClick={() => { setOpenMenu(null); setShowRegexLab(true) }}
-                >
-                  <span>{locale === 'zh' ? '正则实验室…' : 'Regex Studio…'}</span>
-                </button>
-                <button
-                  onMouseEnter={() => setEditSubMenu(null)}
-                  onClick={() => { setOpenMenu(null); setShowCurlStudio(true) }}
-                >
-                  <span>{locale === 'zh' ? 'cURL 解析与转换…' : 'cURL Converter…'}</span>
-                </button>
-                <button
-                  onMouseEnter={() => setEditSubMenu(null)}
-                  onClick={() => { setOpenMenu(null); setShowDocHealth(true) }}
-                >
-                  <span>{locale === 'zh' ? '文档统计与隐藏字符体检…' : 'Document Health Check…'}</span>
-                </button>
-                <button
-                  onMouseEnter={() => setEditSubMenu(null)}
-                  onClick={() => { setOpenMenu(null); setShowUserScripts(true) }}
-                >
-                  <span>{locale === 'zh' ? '用户脚本扩展…' : 'User Scripts…'}</span>
-                </button>
-                <button
-                  onMouseEnter={() => setEditSubMenu(null)}
-                  onClick={() => { setOpenMenu(null); setShowCron(true) }}
-                >
-                  <span>{locale === 'zh' ? 'Cron 表达式解析器…' : 'Cron Inspector…'}</span>
-                </button>
-                <button
-                  onMouseEnter={() => setEditSubMenu(null)}
-                  onClick={() => { setOpenMenu(null); setShowExtTools(true) }}
-                >
-                  <span>{locale === 'zh' ? '自定义外部工具命令…' : 'External Tool Commands…'}</span>
-                </button>
-                <button
-                  onMouseEnter={() => setEditSubMenu(null)}
-                  onClick={() => { setOpenMenu(null); setShowColorStudio(true) }}
-                >
-                  <span>{locale === 'zh' ? '颜色工作室 & 对比度…' : 'Color Studio…'}</span>
-                </button>
-                <button
-                  onMouseEnter={() => setEditSubMenu(null)}
-                  onClick={() => { setOpenMenu(null); setShowBaseConv(true) }}
-                >
-                  <span>{locale === 'zh' ? '进制转换 & 哈希校验…' : 'Base & Hash Studio…'}</span>
-                </button>
+                  <button type="button" onClick={() => setEditSubMenu((v) => (v === 'studios' ? null : 'studios'))}>
+                    <span>{locale === 'zh' ? '开发者工具箱' : 'Developer Studios'}</span>
+                    <span className="menu-sub-arrow">▸</span>
+                  </button>
+                  {editSubMenu === 'studios' && (
+                    <div className="menu-submenu glass-float">
+                      <button onClick={() => { setOpenMenu(null); setShowLogFilter(true) }}>
+                        <span>{locale === 'zh' ? '日志过滤与多色高亮…' : 'Log Filter & Highlight…'}</span>
+                      </button>
+                      <button onClick={() => { setOpenMenu(null); setShowDataTree(true) }}>
+                        <span>{locale === 'zh' ? 'JSON / YAML / Dict 树形结构…' : 'Structured Data Tree…'}</span>
+                      </button>
+                      <button onClick={() => { setOpenMenu(null); setShowRegexLab(true) }}>
+                        <span>{locale === 'zh' ? '正则实验室…' : 'Regex Studio…'}</span>
+                      </button>
+                      <button onClick={() => { setOpenMenu(null); setShowCurlStudio(true) }}>
+                        <span>{locale === 'zh' ? 'cURL 解析与转换…' : 'cURL Converter…'}</span>
+                      </button>
+                      <button onClick={() => { setOpenMenu(null); setShowDocHealth(true) }}>
+                        <span>{locale === 'zh' ? '文档统计与隐藏字符体检…' : 'Document Health Check…'}</span>
+                      </button>
+                      <div className="pop-sep" />
+                      <button onClick={() => { setOpenMenu(null); setShowCron(true) }}>
+                        <span>{locale === 'zh' ? 'Cron 表达式解析器…' : 'Cron Inspector…'}</span>
+                      </button>
+                      <button onClick={() => { setOpenMenu(null); setShowColorStudio(true) }}>
+                        <span>{locale === 'zh' ? '颜色工作室 & 对比度…' : 'Color Studio…'}</span>
+                      </button>
+                      <button onClick={() => { setOpenMenu(null); setShowBaseConv(true) }}>
+                        <span>{locale === 'zh' ? '进制转换 & 哈希校验…' : 'Base & Hash Studio…'}</span>
+                      </button>
+                      <div className="pop-sep" />
+                      <button onClick={() => { setOpenMenu(null); setShowUserScripts(true) }}>
+                        <span>{locale === 'zh' ? '用户脚本扩展…' : 'User Scripts…'}</span>
+                      </button>
+                      <button onClick={() => { setOpenMenu(null); setShowExtTools(true) }}>
+                        <span>{locale === 'zh' ? '自定义外部工具命令…' : 'External Tool Commands…'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <button
                   onMouseEnter={() => setEditSubMenu(null)}
                   onClick={() => { setOpenMenu(null); setShowAiModal(true) }}
@@ -3508,7 +3494,7 @@ function App() {
           setCtxMenu({ x: Math.max(8, x), y: Math.max(8, y) })
         }}
       >
-        <LineToolsModal
+        {showLineTools && <Suspense fallback={null}><LineToolsModal
           open={showLineTools}
           locale={locale}
           onClose={() => setShowLineTools(false)}
@@ -3516,7 +3502,7 @@ function App() {
           onExtractMatches={handleExtractMatches}
           onWrapLines={handleWrapLines}
           onQuickLineOp={handleQuickLineOp}
-        />
+        /></Suspense>}
 
         <MacroModal
           open={showMacro}
@@ -3525,15 +3511,15 @@ function App() {
           onExecute={handleRunMacro}
         />
 
-        <SnippetsModal
+        {showSnippets && <Suspense fallback={null}><SnippetsModal
           open={showSnippets}
           locale={locale}
           filename={current.name}
           onClose={() => setShowSnippets(false)}
           onInsert={insertTextAtCursor}
-        />
+        /></Suspense>}
 
-        <ClipboardHistoryModal
+        {showClipHistory && <Suspense fallback={null}><ClipboardHistoryModal
           open={showClipHistory}
           locale={locale}
           items={clipHistory.items}
@@ -3542,9 +3528,9 @@ function App() {
           onRemove={clipHistory.remove}
           onClearUnpinned={clipHistory.clearUnpinned}
           onClose={() => setShowClipHistory(false)}
-        />
+        /></Suspense>}
 
-        <LogFilterModal
+        {showLogFilter && <Suspense fallback={null}><LogFilterModal
           open={showLogFilter}
           locale={locale}
           content={current.content}
@@ -3565,9 +3551,9 @@ function App() {
           }}
           onNotify={notify}
           onClose={() => setShowLogFilter(false)}
-        />
+        /></Suspense>}
 
-        <DataTreeModal
+        {showDataTree && <Suspense fallback={null}><DataTreeModal
           open={showDataTree}
           locale={locale}
           content={current.content}
@@ -3588,9 +3574,9 @@ function App() {
           }}
           onNotify={notify}
           onClose={() => setShowDataTree(false)}
-        />
+        /></Suspense>}
 
-        <ColumnEditModal
+        {showColumnEdit && <Suspense fallback={null}><ColumnEditModal
           open={showColumnEdit}
           locale={locale}
           sampleText={cursor.selected > 0 && cursor.selTo > cursor.selFrom ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content}
@@ -3605,9 +3591,9 @@ function App() {
             notify(locale === 'zh' ? '已应用列编辑' : 'Applied column edit')
           }}
           onClose={() => setShowColumnEdit(false)}
-        />
+        /></Suspense>}
 
-        <RegexLabModal
+        {showRegexLab && <Suspense fallback={null}><RegexLabModal
           open={showRegexLab}
           locale={locale}
           content={current.content}
@@ -3631,9 +3617,9 @@ function App() {
           }}
           onNotify={notify}
           onClose={() => setShowRegexLab(false)}
-        />
+        /></Suspense>}
 
-        <CurlStudioModal
+        {showCurlStudio && <Suspense fallback={null}><CurlStudioModal
           open={showCurlStudio}
           locale={locale}
           initialText={cursor.selected > 0 && cursor.selTo > cursor.selFrom ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content}
@@ -3652,9 +3638,9 @@ function App() {
           }}
           onNotify={notify}
           onClose={() => setShowCurlStudio(false)}
-        />
+        /></Suspense>}
 
-        <DocHealthModal
+        {showDocHealth && <Suspense fallback={null}><DocHealthModal
           open={showDocHealth}
           locale={locale}
           content={current.content}
@@ -3663,18 +3649,18 @@ function App() {
             notify(locale === 'zh' ? '已清理文档中的隐藏字符与尾随空格' : 'Sanitized hidden chars and trailing spaces')
           }}
           onClose={() => setShowDocHealth(false)}
-        />
+        /></Suspense>}
 
-        <ThemeStudioModal
+        {showThemeStudio && <Suspense fallback={null}><ThemeStudioModal
           open={showThemeStudio}
           locale={locale}
           config={customTheme}
           onChange={setCustomTheme}
           onNotify={notify}
           onClose={() => setShowThemeStudio(false)}
-        />
+        /></Suspense>}
 
-        <UserScriptsModal
+        {showUserScripts && <Suspense fallback={null}><UserScriptsModal
           open={showUserScripts}
           locale={locale}
           targetText={cursor.selected > 0 && cursor.selTo > cursor.selFrom ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content}
@@ -3690,18 +3676,18 @@ function App() {
           }}
           onNotify={notify}
           onClose={() => setShowUserScripts(false)}
-        />
+        /></Suspense>}
 
-        <CronModal
+        {showCron && <Suspense fallback={null}><CronModal
           open={showCron}
           locale={locale}
           initialExpr={cursor.selectedText}
           onInsert={insertTextAtCursor}
           onNotify={notify}
           onClose={() => setShowCron(false)}
-        />
+        /></Suspense>}
 
-        <ExternalToolsModal
+        {showExtTools && <Suspense fallback={null}><ExternalToolsModal
           open={showExtTools}
           locale={locale}
           filePath={current.path}
@@ -3718,9 +3704,9 @@ function App() {
             }
           }}
           onClose={() => setShowExtTools(false)}
-        />
+        /></Suspense>}
 
-        <RemoteSshModal
+        {showRemoteSsh && <Suspense fallback={null}><RemoteSshModal
           open={showRemoteSsh}
           locale={locale}
           currentContent={current.content}
@@ -3741,25 +3727,25 @@ function App() {
           }}
           onNotify={notify}
           onClose={() => setShowRemoteSsh(false)}
-        />
+        /></Suspense>}
 
-        <ColorStudioModal
+        {showColorStudio && <Suspense fallback={null}><ColorStudioModal
           open={showColorStudio}
           locale={locale}
           onInsert={insertTextAtCursor}
           onNotify={notify}
           onClose={() => setShowColorStudio(false)}
-        />
+        /></Suspense>}
 
-        <BaseConverterModal
+        {showBaseConv && <Suspense fallback={null}><BaseConverterModal
           open={showBaseConv}
           locale={locale}
           initialText={cursor.selectedText}
           onNotify={notify}
           onClose={() => setShowBaseConv(false)}
-        />
+        /></Suspense>}
 
-        <AiAssistantModal
+        {showAiModal && <Suspense fallback={null}><AiAssistantModal
           open={showAiModal}
           locale={locale}
           targetText={cursor.selected > 0 && cursor.selTo > cursor.selFrom ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content}
@@ -3788,7 +3774,7 @@ function App() {
           }}
           onNotify={notify}
           onClose={() => setShowAiModal(false)}
-        />
+        /></Suspense>}
 
         <SessionsModal
           open={showSessions}
@@ -3904,12 +3890,12 @@ function App() {
           onClose={() => setQuickMode(null)}
         />
 
-        <ShortcutsModal
+        {showShortcuts && <Suspense fallback={null}><ShortcutsModal
           open={showShortcuts}
           locale={locale}
           mac={mac}
           onClose={() => setShowShortcuts(false)}
-        />
+        /></Suspense>}
 
         <SettingsModal
           open={showSettings}
@@ -4214,7 +4200,7 @@ function App() {
             onClose={() => setShowHex(false)}
           />
         ) : diffState ? (
-          <DiffView
+          <Suspense fallback={null}><DiffView
             leftTitle={diffState.leftTitle}
             rightTitle={diffState.rightTitle}
             leftText={diffState.leftText}
@@ -4225,9 +4211,9 @@ function App() {
               notify(locale === 'zh' ? '已将右侧对比版本应用到当前文档' : 'Applied right version to current document')
             }}
             onClose={() => setDiffState(null)}
-          />
+          /></Suspense>
         ) : isCsv && csvMode === 'table' ? (
-          <CsvTableView
+          <Suspense fallback={null}><CsvTableView
             content={current.content}
             fileName={current.name}
             locale={locale}
@@ -4246,7 +4232,7 @@ function App() {
               setActive(nt.id)
             }}
             onNotify={notify}
-          />
+          /></Suspense>
         ) : (
           <>
         {showEditorPane && (
