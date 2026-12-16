@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 writeFileSync(resolve('.test-dist', 'package.json'), '{"type":"commonjs"}\n')
@@ -23,6 +23,7 @@ const renderMarkdown = loadLib('renderMarkdown')
 const validateSyntax = loadLib('validateSyntax')
 const searchEngine = loadLib('searchEngine')
 const snippets = loadLib('snippets')
+const markdownExport = loadLib('markdownExport')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
