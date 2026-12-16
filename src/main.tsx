@@ -21,6 +21,7 @@ import { QuickOpenModal, type QuickItem } from './components/QuickOpenModal'
 import { SettingsModal, type ThemeId } from './components/SettingsModal'
 import { ShortcutsModal } from './components/ShortcutsModal'
 import { FindDialog, type FindTab, type SearchMode } from './components/FindDialog'
+import { ChunkViewer } from './components/ChunkViewer'
 import { HexView } from './components/HexView'
 import { SUPPORTED_LANGUAGES, detectLanguage } from './lib/detectLanguage'
 import { extractSymbols } from './lib/extractSymbols'
@@ -115,6 +116,8 @@ type Tab = {
   largeFile?: boolean
   pinned?: boolean
   readOnly?: boolean
+  chunked?: boolean
+  totalBytes?: number
 }
 
 function makeEmptyTab(index: number, prefix: string): Tab {
@@ -763,7 +766,7 @@ function App() {
   }, [active, notify, t])
 
   const openOpenedFile = useCallback(
-    (opened: { path: string; name: string; content: string; encoding: string; lineEnding: string; mtime?: number }) => {
+    (opened: { path: string; name: string; content: string; encoding: string; lineEnding: string; mtime?: number; totalBytes?: number; chunked?: boolean }) => {
       setTabs((prev) => {
         const existing = prev.find((tab) => tab.path && tab.path === opened.path)
         if (existing) {
@@ -780,7 +783,9 @@ function App() {
           dirty: false,
           language: opened.content.length > 5_000_000 ? 'Plain Text' : detectLanguage(opened.name, opened.content),
           languageManual: opened.content.length > 5_000_000,
-          largeFile: opened.content.length > 5_000_000,
+          largeFile: Boolean(opened.chunked) || opened.content.length > 5_000_000,
+          chunked: Boolean(opened.chunked),
+          totalBytes: opened.totalBytes,
           encoding: opened.encoding || 'UTF-8',
           lineEnding,
           mtime: opened.mtime,
@@ -3391,7 +3396,15 @@ function App() {
         )}
 
 
-        {showHex ? (
+        {current.chunked && current.path && !showHex ? (
+          <ChunkViewer
+            title={current.name}
+            path={current.path}
+            totalBytes={current.totalBytes ?? current.content.length}
+            initialContent={current.content}
+            locale={locale}
+          />
+        ) : showHex ? (
           <HexView
             title={current.name}
             path={current.path}

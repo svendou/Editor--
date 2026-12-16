@@ -5,6 +5,8 @@ export interface OpenedFile {
   encoding: string
   lineEnding: string
   mtime?: number
+  totalBytes?: number
+  chunked?: boolean
 }
 
 export interface SavedFile {
@@ -253,4 +255,31 @@ export async function renameFsEntry(oldPath: string, newName: string): Promise<s
 
 export async function deleteFsEntry(path: string): Promise<void> {
   await tauriInvoke<void>('delete_fs_entry', { path })
+}
+
+
+export interface FileChunk {
+  text: string
+  offset: number
+  length: number
+  totalBytes: number
+}
+
+export interface LargeSearchHit {
+  line: number
+  byteOffset: number
+  preview: string
+}
+
+export async function readFileChunk(path: string, offset: number, limit = 262144): Promise<FileChunk> {
+  return tauriInvoke<FileChunk>('read_file_chunk', { path, offset, limit })
+}
+
+export async function searchLargeFile(
+  path: string,
+  query: string,
+  matchCase = false,
+  maxHits = 200
+): Promise<LargeSearchHit[]> {
+  return tauriInvoke<LargeSearchHit[]>('search_large_file', { path, query, matchCase, maxHits })
 }

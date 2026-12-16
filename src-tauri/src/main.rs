@@ -20,6 +20,8 @@ struct OpenedFile {
     encoding: String,
     line_ending: String,
     mtime: u64,
+    total_bytes: u64,
+    chunked: bool,
 }
 
 #[derive(Serialize)]
@@ -148,6 +150,33 @@ fn encode_text(content: &str, encoding_label: &str) -> Vec<u8> {
 }
 
 fn read_file_internal(path: &Path, force_encoding: Option<&str>) -> Result<OpenedFile, String> {
+    use std::io::Read;
+    let total_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Untitled".to_string());
+
+    // Files > 25MB open instantaneously in streaming chunked mode (read only first 256KB)
+    if total_bytes > 25_000_000 && force_encoding.is_none() {
+        let file = std::fs::File::open(path).map_err(|e| format!("Failed to open large file: {e}"))?;
+        let mut head = Vec::with_capacity(262_144);
+        file.take(262_144)
+            .read_to_end(&mut head)
+            .map_err(|e| format!("Failed to read file head: {e}"))?;
+        let preview = String::from_utf8_lossy(&head).to_string();
+        return Ok(OpenedFile {
+            path: clean_os_path(path),
+            name,
+            content: preview,
+            encoding: "UTF-8".to_string(),
+            line_ending: "LF".to_string(),
+            mtime: file_mtime_ms(path),
+            total_bytes,
+            chunked: true,
+        });
+    }
+
     let bytes = std::fs::read(path).map_err(|e| format!("Failed to read file: {e}"))?;
     let (encoding, raw_text) = match force_encoding {
         Some(enc) => decode_bytes_with(&bytes, enc),
@@ -163,11 +192,6 @@ fn read_file_internal(path: &Path, force_encoding: Option<&str>) -> Result<Opene
     }
     .to_string();
 
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "Untitled".to_string());
-
     Ok(OpenedFile {
         path: clean_os_path(path),
         name,
@@ -175,6 +199,8 @@ fn read_file_internal(path: &Path, force_encoding: Option<&str>) -> Result<Opene
         encoding,
         line_ending,
         mtime: file_mtime_ms(path),
+        total_bytes,
+        chunked: false,
     })
 }
 
@@ -872,6 +898,98 @@ fn delete_fs_entry(path: String) -> Result<(), String> {
     Ok(())
 }
 
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FileChunk {
+    text: String,
+    offset: u64,
+    length: usize,
+    total_bytes: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LargeSearchHit {
+    line: usize,
+    byte_offset: u64,
+    preview: String,
+}
+
+#[tauri::command]
+async fn read_file_chunk(path: String, offset: u64, limit: Option<usize>) -> Result<FileChunk, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let p = Path::new(&path);
+    let total_bytes = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    let max_len = limit.unwrap_or(262_144).min(1_048_576);
+    let safe_offset = offset.min(total_bytes);
+    let mut file = std::fs::File::open(p).map_err(|e| format!("Failed to open file: {e}"))?;
+    file.seek(SeekFrom::Start(safe_offset))
+        .map_err(|e| format!("Failed to seek file: {e}"))?;
+    let mut buf = Vec::with_capacity(max_len);
+    file.take(max_len as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("Failed to read chunk: {e}"))?;
+    let length = buf.len();
+    let text = String::from_utf8_lossy(&buf).to_string();
+    Ok(FileChunk {
+        text,
+        offset: safe_offset,
+        length,
+        total_bytes,
+    })
+}
+
+#[tauri::command]
+async fn search_large_file(
+    path: String,
+    query: String,
+    match_case: bool,
+    max_hits: Option<usize>,
+) -> Result<Vec<LargeSearchHit>, String> {
+    use std::io::{BufRead, BufReader};
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let file = std::fs::File::open(Path::new(&path)).map_err(|e| format!("Failed to open file: {e}"))?;
+    let mut reader = BufReader::with_capacity(131_072, file);
+    let needle = if match_case { query.clone() } else { query.to_lowercase() };
+    let cap = max_hits.unwrap_or(200).min(1000);
+    let mut hits = Vec::new();
+    let mut line_num = 0usize;
+    let mut byte_offset = 0u64;
+    let mut buf = Vec::with_capacity(1024);
+
+    loop {
+        buf.clear();
+        let n = reader.read_until(b'\n', &mut buf).map_err(|e| format!("Read error: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        line_num += 1;
+        let line_str = String::from_utf8_lossy(&buf);
+        let matched = if match_case {
+            line_str.contains(&needle)
+        } else {
+            line_str.to_lowercase().contains(&needle)
+        };
+        if matched {
+            let trimmed = line_str.trim_end_matches(&['\r', '\n'][..]);
+            let preview: String = trimmed.chars().take(200).collect();
+            hits.push(LargeSearchHit {
+                line: line_num,
+                byte_offset,
+                preview,
+            });
+            if hits.len() >= cap {
+                break;
+            }
+        }
+        byte_offset += n as u64;
+    }
+    Ok(hits)
+}
+
 fn main() {
     let initial_files: Vec<String> = std::env::args()
         .skip(1)
@@ -931,6 +1049,8 @@ fn main() {
             create_fs_entry,
             rename_fs_entry,
             delete_fs_entry,
+            read_file_chunk,
+            search_large_file,
             pick_folder,
             search_in_directory,
             replace_in_directory,
