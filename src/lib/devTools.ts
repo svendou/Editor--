@@ -312,7 +312,7 @@ export interface NumericStats {
 
 export function computeSelectionStats(text: string): NumericStats | null {
   if (!text || text.length > 50_000) return null
-  const matches = text.match(/-?\d+(?:\.\d+)?/g)
+  const matches = text.match(/(?<![A-Za-z0-9_.])-?\d+(?:\.\d+)?(?![A-Za-z0-9_.])/g)
   if (!matches || matches.length < 2) return null
   let sum = 0
   let count = 0
