@@ -3995,3 +3995,14 @@ input[type='number']::-webkit-outer-spin-button {
   background: rgba(167, 139, 250, 0.13);
   border: 1px solid rgba(167, 139, 250, 0.28);
 }
+
+
+.status-tag.err-tag {
+  color: #fb7185;
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(244, 63, 94, 0.34);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -53,6 +53,7 @@ import {
 } from './lib/devTools'
 import { formatPythonDict, jsonToPythonDict, minifyPythonDict, pythonDictToJson } from './lib/pythonDict'
 import { jsonToYaml, yamlToJson } from './lib/yamlJson'
+import { validateDocumentSyntax, type SyntaxIssue } from './lib/validateSyntax'
 import { estimateMarkdownReading, renderMarkdown } from './lib/renderMarkdown'
 import {
   closeWindow,
@@ -299,6 +300,7 @@ function App() {
   const [showLineTools, setShowLineTools] = useState(false)
   const [showHex, setShowHex] = useState(false)
   const [docHashes, setDocHashes] = useState<{ sha256: string; sha1: string } | null>(null)
+  const [syntaxIssue, setSyntaxIssue] = useState<SyntaxIssue | null>(null)
   const [wordWrap, setWordWrap] = useState(() => localStorage.getItem('editormm-wrap') === 'true')
   const [tabSize, setTabSize] = useState<number>(() => {
     const n = Number(localStorage.getItem('editormm-tab-size'))
@@ -2281,6 +2283,17 @@ function App() {
   ])
 
   const lineCount = useMemo(() => (current.content.match(/\n/g) || []).length + 1, [current.content])
+
+  useEffect(() => {
+    if (current.chunked || current.largeFile) {
+      setSyntaxIssue(null)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setSyntaxIssue(validateDocumentSyntax(current.content, current.language))
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [current.chunked, current.content, current.language, current.largeFile])
   const isMarkdown = current.language === 'Markdown'
   const showEditorPane = !isMarkdown || mdMode !== 'preview'
   const showPreviewPane = isMarkdown && mdMode !== 'edit'
@@ -3479,6 +3492,7 @@ function App() {
             showWhitespace={showWhitespace}
             readOnly={Boolean(current.readOnly)}
             showMinimap={showMinimap}
+            errorLine={syntaxIssue?.line ?? null}
             gotoLine={gotoLine}
             selectionRange={selectionRange}
             searchHighlights={searchHighlights}
@@ -3693,6 +3707,15 @@ function App() {
               onClick={() => void handleDiffWithGitHead()}
             >
               <GitBranch size={10} /> {gitInfo.branch}
+            </button>
+          )}
+          {syntaxIssue && (
+            <button
+              className="status-tag err-tag"
+              title={syntaxIssue.message}
+              onClick={() => setGotoLine({ line: syntaxIssue.line, seq: Date.now() })}
+            >
+              ⚠ L{syntaxIssue.line}: {syntaxIssue.message.slice(0, 38)}
             </button>
           )}
           {current.largeFile && <span className="status-tag">{t.turboMode}</span>}

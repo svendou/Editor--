@@ -44,6 +44,7 @@ interface CodeEditorProps {
   showWhitespace?: boolean
   readOnly?: boolean
   showMinimap?: boolean
+  errorLine?: number | null
   gotoLine: { line: number; seq: number } | null
   selectionRange: { from: number; to: number } | null
   searchHighlights: SearchHighlightPayload | null
@@ -59,6 +60,7 @@ interface CodeEditorProps {
 const setSearchHighlights = StateEffect.define<SearchHighlightPayload>()
 const setMarkHighlights = StateEffect.define<Array<{ from: number; to: number }>>()
 const setBookmarkLines = StateEffect.define<number[]>()
+const setErrorLine = StateEffect.define<number | null>()
 
 const bookmarkField = StateField.define<DecorationSet>({
   create() {
@@ -77,6 +79,26 @@ const bookmarkField = StateField.define<DecorationSet>({
           }
         }
         return builder.finish()
+      }
+    }
+    if (tr.docChanged) return deco.map(tr.changes)
+    return deco
+  },
+  provide: (f) => EditorView.decorations.from(f),
+})
+
+const errorLineField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none
+  },
+  update(deco, tr) {
+    for (const e of tr.effects) {
+      if (e.is(setErrorLine)) {
+        if (!e.value || e.value < 1 || e.value > tr.state.doc.lines) {
+          return Decoration.none
+        }
+        const lineObj = tr.state.doc.line(e.value)
+        return Decoration.set([Decoration.line({ class: 'cm-error-line' }).range(lineObj.from)])
       }
     }
     if (tr.docChanged) return deco.map(tr.changes)
@@ -546,6 +568,10 @@ function createThemeExtension(
           backgroundColor: dark ? 'rgba(56, 189, 248, 0.11)' : 'rgba(37, 99, 235, 0.08)',
           boxShadow: 'inset 3px 0 0 #38bdf8',
         },
+        '.cm-error-line': {
+          backgroundColor: dark ? 'rgba(244, 63, 94, 0.14)' : 'rgba(225, 29, 72, 0.09)',
+          boxShadow: 'inset 3px 0 0 #fb7185',
+        },
         '.cm-sel-match': {
           backgroundColor: dark ? 'rgba(56, 189, 248, 0.16)' : 'rgba(37, 99, 235, 0.13)',
           outline: dark ? '1px solid rgba(56, 189, 248, 0.36)' : '1px solid rgba(37, 99, 235, 0.32)',
@@ -589,6 +615,7 @@ export function CodeEditor({
   showWhitespace = false,
   readOnly = false,
   showMinimap = false,
+  errorLine = null,
   gotoLine,
   selectionRange,
   searchHighlights,
@@ -652,6 +679,7 @@ export function CodeEditor({
       searchHighlightField,
       markHighlightField,
       bookmarkField,
+      errorLineField,
       selectionMatchPlugin,
       indentGuidesPlugin,
       rainbowBracketsPlugin,
@@ -798,6 +826,12 @@ export function CodeEditor({
     if (foldAction.kind === 'foldAll') foldAll(view)
     else unfoldAll(view)
   }, [foldAction])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({ effects: setErrorLine.of(errorLine ?? null) })
+  }, [errorLine, tabId])
 
   useEffect(() => {
     const view = viewRef.current
