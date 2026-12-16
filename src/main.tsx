@@ -3557,7 +3557,32 @@ function App() {
                 })
               }}
             >
-              <div className="md-meta-pill">{t.mdReadingMeta(mdMeta.words, mdMeta.minutes)}</div>
+              <div className="md-preview-bar">
+                <div className="md-meta-pill">{t.mdReadingMeta(mdMeta.words, mdMeta.minutes)}</div>
+                <button
+                  type="button"
+                  className="mini-action"
+                  onClick={async () => {
+                    try {
+                      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+                        const htmlBlob = new Blob([previewHtml], { type: 'text/html' })
+                        const textBlob = new Blob([current.content], { type: 'text/plain' })
+                        await navigator.clipboard.write([
+                          new ClipboardItem({ 'text/html': htmlBlob, 'text/plain': textBlob }),
+                        ])
+                      } else {
+                        await navigator.clipboard.writeText(current.content)
+                      }
+                      notify(locale === 'zh' ? '已复制富文本（可直接粘贴到飞书 / Word / Notion）' : 'Copied rich text')
+                    } catch {
+                      await navigator.clipboard.writeText(current.content)
+                      notify(locale === 'zh' ? '已复制 Markdown 文本' : 'Copied Markdown text')
+                    }
+                  }}
+                >
+                  {locale === 'zh' ? '复制富文本' : 'Copy Rich Text'}
+                </button>
+              </div>
               <article className="md-doc" dangerouslySetInnerHTML={{ __html: previewHtml }} />
             </aside>
           )
