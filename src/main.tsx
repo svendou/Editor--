@@ -38,6 +38,7 @@ import { ExternalToolsModal } from './components/ExternalToolsModal'
 import { maskSensitiveText, renderCodeCardSvg } from './lib/codeCard'
 import { RemoteSshModal } from './components/RemoteSshModal'
 import { ColorStudioModal } from './components/ColorStudioModal'
+import { BaseConverterModal } from './components/BaseConverterModal'
 import { exportProfileBundle, importProfileBundle } from './lib/profileSync'
 import { applyCustomThemeToDom, loadCustomTheme, saveCustomTheme, type CustomThemeConfig } from './lib/themeEngine'
 import { toggleMarkdownCheckboxAt } from './lib/docHealth'
@@ -125,7 +126,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '4.1.0'
+const APP_VERSION = '4.2.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -197,6 +198,7 @@ function App() {
   const [showExtTools, setShowExtTools] = useState(false)
   const [showRemoteSsh, setShowRemoteSsh] = useState(false)
   const [showColorStudio, setShowColorStudio] = useState(false)
+  const [showBaseConv, setShowBaseConv] = useState(false)
   const [showQuickBar, setShowQuickBar] = useState(() => localStorage.getItem('editormm-quickbar') === 'true')
   useEffect(() => { localStorage.setItem('editormm-quickbar', String(showQuickBar)) }, [showQuickBar])
   const [customTheme, setCustomTheme] = useState<CustomThemeConfig>(loadCustomTheme)
@@ -2314,6 +2316,7 @@ function App() {
         if (showExtTools) setShowExtTools(false)
         if (showRemoteSsh) setShowRemoteSsh(false)
         if (showColorStudio) setShowColorStudio(false)
+        if (showBaseConv) setShowBaseConv(false)
         if (replacePreview) setReplacePreview(null)
         if (showGoto) setShowGoto(false)
         if (pendingCloseId) setPendingCloseId(null)
@@ -3119,6 +3122,12 @@ function App() {
                 </button>
                 <button
                   onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => { setOpenMenu(null); setShowBaseConv(true) }}
+                >
+                  <span>{locale === 'zh' ? '进制转换 & 哈希校验…' : 'Base & Hash Studio…'}</span>
+                </button>
+                <button
+                  onMouseEnter={() => setEditSubMenu(null)}
                   onClick={() => { setOpenMenu(null); setShowMacro(true) }}
                 >
                   <span>{t.macroStudio}</span>
@@ -3727,6 +3736,14 @@ function App() {
           onInsert={insertTextAtCursor}
           onNotify={notify}
           onClose={() => setShowColorStudio(false)}
+        />
+
+        <BaseConverterModal
+          open={showBaseConv}
+          locale={locale}
+          initialText={cursor.selectedText}
+          onNotify={notify}
+          onClose={() => setShowBaseConv(false)}
         />
 
         <SessionsModal

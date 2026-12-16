@@ -38,6 +38,7 @@ const externalTools = loadLib('externalTools')
 const codeCard = loadLib('codeCard')
 const profileSync = loadLib('profileSync')
 const colorTools = loadLib('colorTools')
+const cryptoBase = loadLib('cryptoBase')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -473,4 +474,15 @@ test('colorTools: converts HEX/RGB/HSL and computes WCAG contrast ratio', () => 
   assert.equal(hsl.h, 198)
   const ratio = colorTools.contrastRatio({ r: 255, g: 255, b: 255 }, { r: 0, g: 0, b: 0 })
   assert.equal(ratio, 21)
+})
+
+test('cryptoBase: converts 64-bit integers across bases and encodes UTF-8 hex', () => {
+  const res = cryptoBase.convertNumberBase('255', 10)
+  assert.equal(res.valid, true)
+  assert.equal(res.hex, '0xFF')
+  assert.equal(res.bin, '0b11111111')
+  assert.equal(res.oct, '0o377')
+  const big = cryptoBase.convertNumberBase('9007199254740993', 10)
+  assert.equal(big.dec, '9007199254740993')
+  assert.equal(cryptoBase.textToUtf8Hex('AB'), '41 42')
 })

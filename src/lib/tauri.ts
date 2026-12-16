@@ -384,3 +384,8 @@ export async function sshWriteFile(target: string, remotePath: string, content: 
   if (!isTauri()) throw new Error('SSH remote editing requires desktop app')
   await tauriInvoke<void>('ssh_write_file', { target, remotePath, content, port: port ?? null })
 }
+
+export async function sshTailFile(target: string, remotePath: string, lines = 200, port?: number): Promise<string> {
+  if (!isTauri()) throw new Error('SSH remote tail requires desktop app')
+  return tauriInvoke<string>('ssh_tail_file', { target, remotePath, lines, port: port ?? null })
+}

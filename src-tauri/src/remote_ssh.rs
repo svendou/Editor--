@@ -137,3 +137,31 @@ pub async fn ssh_write_file(
     }
     Ok(())
 }
+
+#[tauri::command]
+pub async fn ssh_tail_file(
+    target: String,
+    remote_path: String,
+    lines: Option<usize>,
+    port: Option<u16>,
+) -> Result<String, String> {
+    let tgt = validate_target(&target)?;
+    let p = remote_path.trim();
+    if p.is_empty() {
+        return Err("Remote path is required".to_string());
+    }
+    let n = lines.unwrap_or(200).clamp(10, 5000);
+    let remote_cmd = format!("tail -n {n} -- {}", posix_quote(p));
+    let out = build_ssh_cmd(&tgt, port, &remote_cmd)
+        .output()
+        .map_err(|e| format!("Failed to launch ssh: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            "SSH tail failed".to_string()
+        } else {
+            err
+        });
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}

@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { FolderOpen, Globe, Save, Server, X } from 'lucide-react'
-import { sshListDir, sshReadFile, sshWriteFile } from '../lib/tauri'
+import { sshListDir, sshReadFile, sshTailFile, sshWriteFile } from '../lib/tauri'
 
 interface RemoteSshModalProps {
   open: boolean
@@ -90,7 +90,24 @@ export const RemoteSshModal = React.memo(function RemoteSshModal({
     }
   }
 
-  const handlePushCurrent = async () => {
+  const handleTail = async () => {
+    const p = remotePath.trim()
+    if (!target.trim() || !p) return
+    setBusy(true)
+    setError('')
+    saveLast(target.trim(), port, p)
+    try {
+      const text = await sshTailFile(target.trim(), p, 200, port)
+      onOpenRemoteTab(target.trim(), port, `${p} (tail -200)`, text)
+      onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+    const handlePushCurrent = async () => {
     const p = remotePath.trim()
     if (!target.trim() || !p) return
     setBusy(true)
@@ -188,6 +205,9 @@ export const RemoteSshModal = React.memo(function RemoteSshModal({
         )}
 
         <div className="modal-actions">
+          <button type="button" className="lg-act-btn" disabled={busy || !target.trim() || !remotePath.trim()} onClick={() => void handleTail()}>
+            {zh ? 'Tail 末尾 200 行' : 'Tail Last 200'}
+          </button>
           <button type="button" className="lg-act-btn" disabled={busy || !target.trim() || !remotePath.trim()} onClick={() => void handlePushCurrent()}>
             <Save size={13} style={{ marginRight: 5, verticalAlign: '-2px' }} />
             {zh ? '将当前内容写回远程' : 'Write Current to Remote'}

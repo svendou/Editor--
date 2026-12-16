@@ -220,6 +220,7 @@ fn main() {
             remote_ssh::ssh_list_dir,
             remote_ssh::ssh_read_file,
             remote_ssh::ssh_write_file,
+            remote_ssh::ssh_tail_file,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Editor--");
