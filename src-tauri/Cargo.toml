@@ -1,6 +1,6 @@
 [package]
 name = "editormm"
-version = "1.5.5"
+version = "1.5.6"
 description = "Editor-- cross-platform editor"
 authors = ["svendou"]
 edition = "2021"
