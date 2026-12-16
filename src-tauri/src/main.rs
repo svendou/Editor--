@@ -307,9 +307,13 @@ async fn open_external_url(url: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let status = std::process::Command::new("open").arg(&url).spawn();
     #[cfg(target_os = "windows")]
-    let status = std::process::Command::new("cmd")
-        .args(["/C", "start", "", &url])
-        .spawn();
+    let status = {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .creation_flags(0x08000000)
+            .spawn()
+    };
     #[cfg(target_os = "linux")]
     let status = std::process::Command::new("xdg-open").arg(&url).spawn();
 
@@ -767,10 +771,16 @@ async fn download_and_install_update(
     let total = total_bytes.unwrap_or(0);
 
     #[cfg(target_os = "windows")]
-    let mut child = std::process::Command::new("curl.exe")
-        .args(["-fSL", "--ssl-no-revoke", "-o", &dest_str, &url])
-        .spawn()
-        .map_err(|e| format!("Download failed: {e}"))?;
+    let mut child = {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("curl.exe")
+            .args(["-fsSL", "--ssl-no-revoke", "-o", &dest_str, &url])
+            .creation_flags(0x08000000)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Download failed: {e}"))?
+    };
 
     #[cfg(not(target_os = "windows"))]
     let mut child = std::process::Command::new("curl")
@@ -816,16 +826,22 @@ async fn download_and_install_update(
         let ps_cmd = format!(
             "Start-Sleep -Milliseconds 600; $p = Start-Process -FilePath '{esc_dest}' -ArgumentList '/S' -Verb RunAs -PassThru -Wait; if ($p.ExitCode -eq 0 -and (Test-Path '{esc_exe}')) {{ Start-Process -FilePath '{esc_exe}' }}"
         );
-        std::process::Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-WindowStyle",
-                "Hidden",
-                "-Command",
-                &ps_cmd,
-            ])
-            .spawn()
-            .map_err(|e| format!("Failed to launch updater: {e}"))?;
+        {
+            use std::os::windows::process::CommandExt;
+            std::process::Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-WindowStyle",
+                    "Hidden",
+                    "-Command",
+                    &ps_cmd,
+                ])
+                .creation_flags(0x08000000)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("Failed to launch updater: {e}"))?;
+        }
         app.exit(0);
         return Ok("Installing update and restarting…".to_string());
     }
