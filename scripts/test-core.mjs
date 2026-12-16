@@ -32,6 +32,7 @@ const regexLab = loadLib('regexLab')
 const curlParser = loadLib('curlParser')
 const docHealth = loadLib('docHealth')
 const templates = loadLib('templates')
+const userScripts = loadLib('userScripts')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -402,4 +403,15 @@ test('templates: provides valid starter file templates and regex presets', () =>
   for (const pr of templates.REGEX_PRESETS) {
     assert.doesNotThrow(() => new RegExp(pr.pattern, pr.flags))
   }
+})
+
+test('userScripts: executes builtin and custom JS text transformations safely', () => {
+  const res = userScripts.executeUserScript(
+    'return text.split("\\n").map(s => s.toUpperCase()).join("|");',
+    'a\nb',
+    { filename: 'a.txt', language: 'Plain Text' }
+  )
+  assert.equal(res.output, 'A|B')
+  const bad = userScripts.executeUserScript('throw new Error("boom")', 'x', { filename: 'a.txt', language: 'Plain Text' })
+  assert.match(bad.error, /boom/)
 })

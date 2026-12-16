@@ -31,6 +31,9 @@ import { ColumnEditModal } from './components/ColumnEditModal'
 import { RegexLabModal } from './components/RegexLabModal'
 import { CurlStudioModal } from './components/CurlStudioModal'
 import { DocHealthModal } from './components/DocHealthModal'
+import { ThemeStudioModal } from './components/ThemeStudioModal'
+import { UserScriptsModal } from './components/UserScriptsModal'
+import { applyCustomThemeToDom, loadCustomTheme, saveCustomTheme, type CustomThemeConfig } from './lib/themeEngine'
 import { toggleMarkdownCheckboxAt } from './lib/docHealth'
 import { FILE_TEMPLATES } from './lib/templates'
 import { SessionsModal, loadSessions, persistSessions, type WorkspaceSession } from './components/SessionsModal'
@@ -116,7 +119,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '2.6.0'
+const APP_VERSION = '3.0.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -182,6 +185,10 @@ function App() {
   const [showRegexLab, setShowRegexLab] = useState(false)
   const [showCurlStudio, setShowCurlStudio] = useState(false)
   const [showDocHealth, setShowDocHealth] = useState(false)
+  const [showThemeStudio, setShowThemeStudio] = useState(false)
+  const [showUserScripts, setShowUserScripts] = useState(false)
+  const [customTheme, setCustomTheme] = useState<CustomThemeConfig>(loadCustomTheme)
+  useEffect(() => { applyCustomThemeToDom(customTheme); saveCustomTheme(customTheme) }, [customTheme])
   const [sessions, setSessions] = useState<WorkspaceSession[]>(loadSessions)
   const [replacePreview, setReplacePreview] = useState<{ files: Array<{ path: string; name: string; count: number }>; totalHits: number } | null>(null)
   const clipHistory = useClipboardHistory()
@@ -2289,6 +2296,8 @@ function App() {
         if (showRegexLab) setShowRegexLab(false)
         if (showCurlStudio) setShowCurlStudio(false)
         if (showDocHealth) setShowDocHealth(false)
+        if (showThemeStudio) setShowThemeStudio(false)
+        if (showUserScripts) setShowUserScripts(false)
         if (replacePreview) setReplacePreview(null)
         if (showGoto) setShowGoto(false)
         if (pendingCloseId) setPendingCloseId(null)
@@ -3008,6 +3017,12 @@ function App() {
                 </button>
                 <button
                   onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => { setOpenMenu(null); setShowUserScripts(true) }}
+                >
+                  <span>{locale === 'zh' ? '用户脚本扩展…' : 'User Scripts…'}</span>
+                </button>
+                <button
+                  onMouseEnter={() => setEditSubMenu(null)}
                   onClick={() => { setOpenMenu(null); setShowMacro(true) }}
                 >
                   <span>{t.macroStudio}</span>
@@ -3085,6 +3100,10 @@ function App() {
                           <em>{theme === th ? '✓' : ''}</em>
                         </button>
                       ))}
+                      <div className="pop-sep" />
+                      <button onClick={() => { setOpenMenu(null); setShowThemeStudio(true) }}>
+                        <span>{locale === 'zh' ? 'Liquid Glass 3.0 定制…' : 'Customize Theme…'}</span>
+                      </button>
                     </div>
                   )}
                 </div>
@@ -3509,6 +3528,33 @@ function App() {
             notify(locale === 'zh' ? '已清理文档中的隐藏字符与尾随空格' : 'Sanitized hidden chars and trailing spaces')
           }}
           onClose={() => setShowDocHealth(false)}
+        />
+
+        <ThemeStudioModal
+          open={showThemeStudio}
+          locale={locale}
+          config={customTheme}
+          onChange={setCustomTheme}
+          onNotify={notify}
+          onClose={() => setShowThemeStudio(false)}
+        />
+
+        <UserScriptsModal
+          open={showUserScripts}
+          locale={locale}
+          targetText={cursor.selected > 0 && cursor.selTo > cursor.selFrom ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content}
+          hasSelection={cursor.selected > 0 && cursor.selTo > cursor.selFrom}
+          filename={current.name}
+          language={current.language}
+          onApplyOutput={(nextText) => {
+            if (cursor.selected > 0 && cursor.selTo > cursor.selFrom) {
+              updateCurrent({ content: current.content.slice(0, cursor.selFrom) + nextText + current.content.slice(cursor.selTo), dirty: true })
+            } else {
+              updateCurrent({ content: nextText, dirty: true })
+            }
+          }}
+          onNotify={notify}
+          onClose={() => setShowUserScripts(false)}
         />
 
         <SessionsModal
