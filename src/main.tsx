@@ -33,6 +33,7 @@ import { CurlStudioModal } from './components/CurlStudioModal'
 import { DocHealthModal } from './components/DocHealthModal'
 import { ThemeStudioModal } from './components/ThemeStudioModal'
 import { UserScriptsModal } from './components/UserScriptsModal'
+import { CronModal } from './components/CronModal'
 import { applyCustomThemeToDom, loadCustomTheme, saveCustomTheme, type CustomThemeConfig } from './lib/themeEngine'
 import { toggleMarkdownCheckboxAt } from './lib/docHealth'
 import { FILE_TEMPLATES } from './lib/templates'
@@ -119,7 +120,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '3.0.0'
+const APP_VERSION = '3.1.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -187,6 +188,9 @@ function App() {
   const [showDocHealth, setShowDocHealth] = useState(false)
   const [showThemeStudio, setShowThemeStudio] = useState(false)
   const [showUserScripts, setShowUserScripts] = useState(false)
+  const [showCron, setShowCron] = useState(false)
+  const [showQuickBar, setShowQuickBar] = useState(() => localStorage.getItem('editormm-quickbar') === 'true')
+  useEffect(() => { localStorage.setItem('editormm-quickbar', String(showQuickBar)) }, [showQuickBar])
   const [customTheme, setCustomTheme] = useState<CustomThemeConfig>(loadCustomTheme)
   useEffect(() => { applyCustomThemeToDom(customTheme); saveCustomTheme(customTheme) }, [customTheme])
   const [sessions, setSessions] = useState<WorkspaceSession[]>(loadSessions)
@@ -2298,6 +2302,7 @@ function App() {
         if (showDocHealth) setShowDocHealth(false)
         if (showThemeStudio) setShowThemeStudio(false)
         if (showUserScripts) setShowUserScripts(false)
+        if (showCron) setShowCron(false)
         if (replacePreview) setReplacePreview(null)
         if (showGoto) setShowGoto(false)
         if (pendingCloseId) setPendingCloseId(null)
@@ -3023,6 +3028,12 @@ function App() {
                 </button>
                 <button
                   onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => { setOpenMenu(null); setShowCron(true) }}
+                >
+                  <span>{locale === 'zh' ? 'Cron 表达式解析器…' : 'Cron Inspector…'}</span>
+                </button>
+                <button
+                  onMouseEnter={() => setEditSubMenu(null)}
                   onClick={() => { setOpenMenu(null); setShowMacro(true) }}
                 >
                   <span>{t.macroStudio}</span>
@@ -3080,6 +3091,9 @@ function App() {
                 </button>
                 <button onMouseEnter={() => setViewSubMenu(null)} onClick={toggleSplitEditor}>
                   <span>{t.splitEditor}</span><em>{splitTab ? t.on : t.off}</em>
+                </button>
+                <button onMouseEnter={() => setViewSubMenu(null)} onClick={() => { setShowQuickBar((v) => !v); setOpenMenu(null) }}>
+                  <span>{locale === 'zh' ? '快捷工具栏' : 'Quick Action Bar'}</span><em>{showQuickBar ? t.on : t.off}</em>
                 </button>
                 <div className="pop-sep" />
 
@@ -3232,6 +3246,20 @@ function App() {
           </button>
         </div>
       </nav>}
+
+      {showQuickBar && !zenMode && (
+        <div className="quick-action-bar">
+          <button type="button" className="qa-btn" onClick={smartFormatDocument}>{locale === 'zh' ? '智能格式化' : 'Format'}</button>
+          <button type="button" className="qa-btn" onClick={() => setShowLogFilter(true)}>{locale === 'zh' ? '日志过滤' : 'Log Filter'}</button>
+          <button type="button" className="qa-btn" onClick={() => setShowDataTree(true)}>{locale === 'zh' ? '数据树' : 'Data Tree'}</button>
+          <button type="button" className="qa-btn" onClick={() => setShowRegexLab(true)}>{locale === 'zh' ? '正则实验室' : 'Regex'}</button>
+          <button type="button" className="qa-btn" onClick={() => setShowColumnEdit(true)}>{locale === 'zh' ? '列编辑' : 'Column'}</button>
+          <button type="button" className="qa-btn" onClick={() => setShowClipHistory(true)}>{locale === 'zh' ? '剪贴板' : 'Clipboard'}</button>
+          <button type="button" className="qa-btn" onClick={() => setShowCurlStudio(true)}>cURL</button>
+          <button type="button" className="qa-btn" onClick={() => setShowCron(true)}>Cron</button>
+          <button type="button" className="qa-btn" onClick={() => setShowDocHealth(true)}>{locale === 'zh' ? '文档体检' : 'Health'}</button>
+        </div>
+      )}
 
       {/* External File Change Banner */}
       {current.externalChanged && (
@@ -3555,6 +3583,15 @@ function App() {
           }}
           onNotify={notify}
           onClose={() => setShowUserScripts(false)}
+        />
+
+        <CronModal
+          open={showCron}
+          locale={locale}
+          initialExpr={cursor.selectedText}
+          onInsert={insertTextAtCursor}
+          onNotify={notify}
+          onClose={() => setShowCron(false)}
         />
 
         <SessionsModal

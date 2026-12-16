@@ -4789,3 +4789,30 @@ input[type='number']::-webkit-outer-spin-button {
 }
 .health-diag-row b.ok { color: #34d399; }
 .health-diag-row b.warn { color: #fbbf24; }
+
+/* === v3.1 Quick Action Bar === */
+.quick-action-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(128, 128, 128, 0.04);
+  overflow-x: auto;
+}
+.qa-btn {
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font-size: 11.5px;
+  padding: 2px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.qa-btn:hover {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: var(--accent);
+}

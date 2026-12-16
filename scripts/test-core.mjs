@@ -33,6 +33,7 @@ const curlParser = loadLib('curlParser')
 const docHealth = loadLib('docHealth')
 const templates = loadLib('templates')
 const userScripts = loadLib('userScripts')
+const cronParser = loadLib('cronParser')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -414,4 +415,11 @@ test('userScripts: executes builtin and custom JS text transformations safely', 
   assert.equal(res.output, 'A|B')
   const bad = userScripts.executeUserScript('throw new Error("boom")', 'x', { filename: 'a.txt', language: 'Plain Text' })
   assert.match(bad.error, /boom/)
+})
+
+test('cronParser: parses standard 5-field cron and computes next runs', () => {
+  const r = cronParser.explainCron('*/15 * * * *', new Date(2026, 0, 1, 10, 2, 0), 3)
+  assert.equal(r.valid, true)
+  assert.deepEqual(r.nextRuns, ['2026-01-01 10:15', '2026-01-01 10:30', '2026-01-01 10:45'])
+  assert.equal(cronParser.explainCron('invalid').valid, false)
 })
