@@ -44,6 +44,8 @@ export function ShortcutsModal({ open, locale, mac, onClose }: ShortcutsModalPro
         [zh ? '复制当前行' : 'Duplicate Line', `${M}D`],
         [zh ? '删除当前行' : 'Delete Line', `${M}L / ${S}${M}K`],
         [zh ? '下/上方插入新行' : 'Insert Line Below/Above', `${M}↵ / ${S}${M}↵`],
+        [zh ? '多光标选中下一个相同词' : 'Select Next Occurrence', `${A}J / ${S}${M}D`],
+        [zh ? '列块多行选择' : 'Column / Box Select', `${A}Drag`],
         [zh ? '上下移动行' : 'Move Line Up/Down', `${S}${M}↑/↓`],
         [zh ? '切换行注释' : 'Toggle Comment', `${M}Q / ${M}/`],
         [zh ? '选中转小写 / 大写' : 'lower / UPPER', `${M}U / ${S}${M}U`],

@@ -2721,6 +2721,7 @@ function App() {
                   <span>{t.gotoSymbol}</span><kbd>{mac ? '⌘R' : 'Ctrl+R'}</kbd>
                 </button>
                 <div className="pop-sep" />
+                <div className="menu-sec-lbl">{locale === 'zh' ? '格式化与转换' : 'Format & Convert'}</div>
                 <button onClick={smartFormatDocument}><span>{t.formatDoc}</span><kbd>{mac ? '⌥⇧F' : 'Alt+Shift+F'}</kbd></button>
                 <div className="pop-sep" />
                 <button onClick={() => runTool('formatJson')}><span>{t.formatJson}</span></button>
@@ -2736,6 +2737,7 @@ function App() {
                 <button onClick={() => runTool('formatXml')}><span>{t.formatXml}</span></button>
                 <button onClick={() => runTool('minifyXml')}><span>{t.minifyXml}</span></button>
                 <div className="pop-sep" />
+                <div className="menu-sec-lbl">{locale === 'zh' ? '编码与开发者工具' : 'Encode & Dev Tools'}</div>
                 <button onClick={() => runDevTool('b64e')}><span>{t.b64Encode}</span></button>
                 <button onClick={() => runDevTool('b64d')}><span>{t.b64Decode}</span></button>
                 <button onClick={() => runDevTool('urle')}><span>{t.urlEncode}</span></button>
@@ -2781,6 +2783,7 @@ function App() {
                   <button onClick={insertMarkdownToc}><span>{t.insertToc}</span></button>
                 )}
                 <div className="pop-sep" />
+                <div className="menu-sec-lbl">{locale === 'zh' ? '行处理与书签' : 'Lines & Bookmarks'}</div>
                 <button onClick={() => { setOpenMenu(null); setShowLineTools(true) }}><span>{t.lineTools}</span><kbd>{mac ? '⇧⌘L' : 'Ctrl+Shift+L'}</kbd></button>
                 <button onClick={() => runTool('sort')}><span>{t.sortLines}</span></button>
                 <button onClick={() => runTool('dedupe')}><span>{t.dedupeLines}</span></button>

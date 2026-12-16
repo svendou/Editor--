@@ -2,7 +2,7 @@
 
 > A lightweight, ultra-fast, cross-platform text & code editor with a **Liquid Glass** interface — built for **macOS, Windows, and Linux** as a modern Notepad++ & Sublime Text alternative.
 
-## Highlights in v1.2.0
+## Highlights in v1.3.0
 
 - **4 Crafted Liquid Glass Themes**: Switch seamlessly between **Obsidian Dark**, **Nord Frost**, **Paper Warm Light**, and **Crystal Pure Light** in Preferences (`Ctrl/Cmd + ,`) — plus custom **Font Family** (Mono / Sans / Serif), **Line Height**, **Tab Size**, and **Auto-Save**.
 - **Distraction-Free Workspace & Zen Mode (`F11`)**:

@@ -3855,3 +3855,15 @@ input[type='number']::-webkit-outer-spin-button {
   font-variant-numeric: tabular-nums;
   opacity: 0.75;
 }
+
+
+.menu-sec-lbl {
+  padding: 5px 10px 3px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  opacity: 0.72;
+  user-select: none;
+}
