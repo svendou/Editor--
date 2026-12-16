@@ -1006,6 +1006,48 @@ function App() {
     insertTextAtCursor(crypto.randomUUID())
   }, [insertTextAtCursor])
 
+  const handleEditorPaste = useCallback(
+    (e: React.ClipboardEvent) => {
+      if (!isMarkdown || !isTauri() || !current.path) return
+      const items = e.clipboardData?.items
+      if (!items) return
+      let imgFile: File | null = null
+      for (let i = 0; i < items.length; i += 1) {
+        if (items[i].type.startsWith('image/')) {
+          imgFile = items[i].getAsFile()
+          break
+        }
+      }
+      if (!imgFile) return
+      e.preventDefault()
+      const sep = current.path.includes('\\') ? '\\' : '/'
+      const idx = current.path.lastIndexOf(sep)
+      if (idx <= 0) return
+      const baseDir = current.path.slice(0, idx)
+      const ext = imgFile.type.includes('jpeg') ? 'jpg' : imgFile.type.includes('webp') ? 'webp' : 'png'
+      const d = new Date()
+      const p2 = (n: number) => String(n).padStart(2, '0')
+      const fname = `img-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}.${ext}`
+      const reader = new FileReader()
+      reader.onload = () => {
+        const result = typeof reader.result === 'string' ? reader.result : ''
+        const comma = result.indexOf(',')
+        if (comma === -1) return
+        const b64 = result.slice(comma + 1)
+        void saveBinaryAsset(baseDir, 'assets', fname, b64)
+          .then((rel) => {
+            insertTextAtCursor(`![${fname}](${rel})`)
+            notify(locale === 'zh' ? `已保存图片到 ${rel}` : `Saved image to ${rel}`)
+          })
+          .catch((err) => {
+            notify(err instanceof Error ? err.message : String(err))
+          })
+      }
+      reader.readAsDataURL(imgFile)
+    },
+    [current.path, insertTextAtCursor, isMarkdown, locale, notify]
+  )
+
   const wrapSelectionWith = useCallback(
     (before: string, after: string, placeholder: string) => {
       setCtxMenu(null)
@@ -2900,6 +2942,7 @@ function App() {
         )}
       <main
         className="editor-stage"
+        onPaste={handleEditorPaste}
         onContextMenu={(e) => {
           if (diffState) return
           e.preventDefault()
