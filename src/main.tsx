@@ -4,6 +4,7 @@ import {
   ArrowUpCircle,
   Check,
   ChevronUp,
+  GitBranch,
   Lock,
   Minus,
   Pin,
@@ -58,6 +59,9 @@ import {
   downloadAndInstallUpdate,
   getFileMtime,
   getStartupFiles,
+  gitShowHead,
+  gitWorkspaceStatus,
+  type GitStatusInfo,
   isMacOS,
   isTauri,
   isWindows,
@@ -373,6 +377,7 @@ function App() {
   const [showTree, setShowTree] = useState(false)
   const [workspaceDir, setWorkspaceDir] = useState(() => localStorage.getItem('editormm-workspace-dir') || '')
   const [treeEntries, setTreeEntries] = useState<TreeEntry[]>([])
+  const [gitInfo, setGitInfo] = useState<GitStatusInfo | null>(null)
   const [recentFiles, setRecentFiles] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('editormm-recent-files') || '[]') } catch { return [] }
   })
@@ -654,6 +659,7 @@ function App() {
     try {
       const entries = await listDirectoryTree(dir, 4)
       setTreeEntries(entries)
+      void gitWorkspaceStatus(dir).then(setGitInfo).catch(() => setGitInfo(null))
     } catch {
       setTreeEntries([])
     }
@@ -1929,6 +1935,25 @@ function App() {
     }
   }, [current.content, current.name, locale, notify, t.clipboardEmpty])
 
+  const handleDiffWithGitHead = useCallback(async () => {
+    setOpenMenu(null)
+    if (!current.path || !isTauri()) {
+      notify(t.noDiskFile)
+      return
+    }
+    try {
+      const headText = await gitShowHead(current.path)
+      setDiffState({
+        leftTitle: `${current.name} (Git HEAD)`,
+        rightTitle: `${current.name} (Working)`,
+        leftText: headText,
+        rightText: current.content,
+      })
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err))
+    }
+  }, [current.content, current.name, current.path, notify, t.noDiskFile])
+
   const handleDetectIndent = useCallback(() => {
     setOpenMenu(null)
     const detected = detectIndentation(current.content)
@@ -2451,6 +2476,7 @@ function App() {
       { id: 'difftab', category: t.menuView, label: t.diffWithNextTab, run: handleDiffWithOtherTab },
       { id: 'diffdisk', category: t.menuView, label: t.diffWithDisk, run: () => void handleDiffWithDisk() },
       { id: 'diffclip', category: t.menuView, label: t.diffWithClipboard, run: () => void handleDiffWithClipboard() },
+      { id: 'diffgit', category: t.menuView, label: t.diffWithGitHead, run: () => void handleDiffWithGitHead() },
       { id: 'detectindent', category: t.menuEdit, label: t.detectIndent, run: handleDetectIndent },
       { id: 'closesaved', category: t.menuFile, label: t.closeSavedTabs, run: closeSavedTabs },
       { id: 'hex', category: t.menuView, label: t.hexView, run: () => setShowHex((v) => !v) },
@@ -2471,6 +2497,7 @@ function App() {
       handleDetectIndent,
       handleDiffWithClipboard,
       handleDiffWithDisk,
+      handleDiffWithGitHead,
       handleDiffWithOtherTab,
       handleExportHtml,
       handleOpenFile,
@@ -2875,6 +2902,7 @@ function App() {
                 <button onClick={handleDiffWithOtherTab}><span>{t.diffWithNextTab}</span></button>
                 <button onClick={() => void handleDiffWithDisk()}><span>{t.diffWithDisk}</span></button>
                 <button onClick={() => void handleDiffWithClipboard()}><span>{t.diffWithClipboard}</span></button>
+                <button onClick={() => void handleDiffWithGitHead()}><span>{t.diffWithGitHead}</span></button>
                 <button onClick={() => { setShowHex((v) => !v); setOpenMenu(null) }}>
                   <span>{t.hexView}</span><em>{showHex ? t.on : t.off}</em>
                 </button>
@@ -3020,6 +3048,8 @@ function App() {
             activePath={current.path}
             symbols={currentSymbols}
             bookmarks={currentBookmarks}
+            gitRoot={gitInfo?.root}
+            gitFiles={gitInfo?.files}
             locale={locale}
             onJumpLine={(ln) => setGotoLine({ line: ln, seq: Date.now() })}
             onOpenFile={(path) => {
@@ -3656,6 +3686,15 @@ function App() {
           {toast || current.path || t.ready}
         </span>
         <div className="status-meta">
+          {gitInfo?.isRepo && gitInfo.branch && (
+            <button
+              className="status-tag git-branch-tag"
+              title={t.diffWithGitHead}
+              onClick={() => void handleDiffWithGitHead()}
+            >
+              <GitBranch size={10} /> {gitInfo.branch}
+            </button>
+          )}
           {current.largeFile && <span className="status-tag">{t.turboMode}</span>}
           {current.readOnly && (
             <button className="status-tag ro-tag" title={t.toggleReadOnly} onClick={() => toggleReadOnlyTab()}>

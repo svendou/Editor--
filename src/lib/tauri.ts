@@ -283,3 +283,20 @@ export async function searchLargeFile(
 ): Promise<LargeSearchHit[]> {
   return tauriInvoke<LargeSearchHit[]>('search_large_file', { path, query, matchCase, maxHits })
 }
+
+
+export interface GitStatusInfo {
+  isRepo: boolean
+  branch: string
+  root: string
+  files: Record<string, string>
+}
+
+export async function gitWorkspaceStatus(dir: string): Promise<GitStatusInfo> {
+  if (!isTauri()) return { isRepo: false, branch: '', root: '', files: {} }
+  return tauriInvoke<GitStatusInfo>('git_workspace_status', { dir })
+}
+
+export async function gitShowHead(filePath: string): Promise<string> {
+  return tauriInvoke<string>('git_show_head', { filePath })
+}

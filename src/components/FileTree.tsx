@@ -9,6 +9,8 @@ interface FileTreeProps {
   activePath?: string
   symbols: DocSymbol[]
   bookmarks: number[]
+  gitRoot?: string
+  gitFiles?: Record<string, string>
   locale: 'zh' | 'en'
   onOpenFile: (path: string) => void
   onJumpLine: (line: number) => void
@@ -47,6 +49,8 @@ function TreeNode({
   forceExpand,
   onOpenFile,
   onContext,
+  gitRoot,
+  gitFiles,
 }: {
   entry: TreeEntry
   depth: number
@@ -54,6 +58,8 @@ function TreeNode({
   forceExpand: boolean
   onOpenFile: (path: string) => void
   onContext: (e: React.MouseEvent, entry: TreeEntry) => void
+  gitRoot?: string
+  gitFiles?: Record<string, string>
 }) {
   const [expanded, setExpanded] = useState(depth < 1)
   const isOpen = forceExpand || expanded
@@ -82,10 +88,21 @@ function TreeNode({
               forceExpand={forceExpand}
               onOpenFile={onOpenFile}
               onContext={onContext}
+              gitRoot={gitRoot}
+              gitFiles={gitFiles}
             />
           ))}
       </div>
     )
+  }
+
+  let gitBadge = ''
+  if (gitRoot && gitFiles) {
+    const norm = entry.path.replace(/\\/g, '/').toLowerCase()
+    const rootLow = gitRoot.replace(/\\/g, '/').toLowerCase()
+    if (norm.startsWith(rootLow + '/')) {
+      gitBadge = gitFiles[norm.slice(rootLow.length + 1)] ?? ''
+    }
   }
 
   return (
@@ -98,6 +115,7 @@ function TreeNode({
     >
       <FileText size={12} className="tree-file-ic" />
       <span className="tree-name">{entry.name}</span>
+      {gitBadge && <span className={'git-badge git-' + gitBadge.toLowerCase()}>{gitBadge}</span>}
     </button>
   )
 }
@@ -108,6 +126,8 @@ export function FileTree({
   activePath,
   symbols,
   bookmarks,
+  gitRoot,
+  gitFiles,
   locale,
   onOpenFile,
   onJumpLine,
@@ -225,6 +245,8 @@ export function FileTree({
                     forceExpand={filter.trim().length > 0}
                     onOpenFile={onOpenFile}
                     onContext={handleContext}
+                    gitRoot={gitRoot}
+                    gitFiles={gitFiles}
                   />
                 ))
               )}
