@@ -29,6 +29,8 @@ const dataTree = loadLib('dataTree')
 const csvTable = loadLib('csvTable')
 const columnEdit = loadLib('columnEdit')
 const regexLab = loadLib('regexLab')
+const curlParser = loadLib('curlParser')
+const docHealth = loadLib('docHealth')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -367,4 +369,28 @@ test('csvTable: serializes edits and exports Markdown, JSON, and SQL INSERT', ()
   const sql = csvTable.tableToSqlInsert(headers, rows, 'users')
   assert.match(sql, /VALUES \(1, 'Alice'\);/)
   assert.match(sql, /VALUES \('002', 'O''Brien'\);/)
+})
+
+test('curlParser: parses cURL command and converts to fetch & Python requests', () => {
+  const cmd = "curl -X POST 'https://api.test.io/v1/items?page=2' -H 'Authorization: Bearer tok' -d '{\"name\":\"book\"}'"
+  const p = curlParser.parseCurlCommand(cmd)
+  assert.ok(p)
+  assert.equal(p.method, 'POST')
+  assert.equal(p.queryParams[0].key, 'page')
+  assert.equal(p.headers[0].key, 'Authorization')
+  assert.match(curlParser.curlToFetch(p), /fetch\("https:\/\/api\.test\.io\/v1\/items\?page=2"/)
+  assert.match(curlParser.curlToPythonRequests(p), /requests\.post\(/)
+})
+
+test('docHealth: detects hidden chars, sanitizes text, and toggles Markdown checkboxes', () => {
+  const dirty = '你好\u200B世界\u3000  \nhello world'
+  const rep = docHealth.inspectDocumentHealth(dirty)
+  assert.equal(rep.cjkChars, 4)
+  assert.equal(rep.zeroWidthCount, 1)
+  assert.equal(rep.fullWidthSpaceCount, 1)
+  assert.equal(rep.trailingSpaceLines, 1)
+  assert.equal(docHealth.sanitizeHiddenChars(dirty), '你好世界\nhello world')
+  const md = '- [ ] Task A\n- [x] Task B'
+  assert.equal(docHealth.toggleMarkdownCheckboxAt(md, 0), '- [x] Task A\n- [x] Task B')
+  assert.equal(docHealth.toggleMarkdownCheckboxAt(md, 1), '- [ ] Task A\n- [ ] Task B')
 })

@@ -29,6 +29,9 @@ import { LogFilterModal } from './components/LogFilterModal'
 import { CsvTableView } from './components/CsvTableView'
 import { ColumnEditModal } from './components/ColumnEditModal'
 import { RegexLabModal } from './components/RegexLabModal'
+import { CurlStudioModal } from './components/CurlStudioModal'
+import { DocHealthModal } from './components/DocHealthModal'
+import { toggleMarkdownCheckboxAt } from './lib/docHealth'
 import { SessionsModal, loadSessions, persistSessions, type WorkspaceSession } from './components/SessionsModal'
 import { MarkdownPreview } from './components/MarkdownPreview'
 import { OutputDock } from './components/OutputDock'
@@ -112,7 +115,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '2.4.0'
+const APP_VERSION = '2.5.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -176,6 +179,8 @@ function App() {
   const [showSessions, setShowSessions] = useState(false)
   const [showColumnEdit, setShowColumnEdit] = useState(false)
   const [showRegexLab, setShowRegexLab] = useState(false)
+  const [showCurlStudio, setShowCurlStudio] = useState(false)
+  const [showDocHealth, setShowDocHealth] = useState(false)
   const [sessions, setSessions] = useState<WorkspaceSession[]>(loadSessions)
   const [replacePreview, setReplacePreview] = useState<{ files: Array<{ path: string; name: string; count: number }>; totalHits: number } | null>(null)
   const clipHistory = useClipboardHistory()
@@ -2281,6 +2286,8 @@ function App() {
         if (showSessions) setShowSessions(false)
         if (showColumnEdit) setShowColumnEdit(false)
         if (showRegexLab) setShowRegexLab(false)
+        if (showCurlStudio) setShowCurlStudio(false)
+        if (showDocHealth) setShowDocHealth(false)
         if (replacePreview) setReplacePreview(null)
         if (showGoto) setShowGoto(false)
         if (pendingCloseId) setPendingCloseId(null)
@@ -2953,6 +2960,18 @@ function App() {
                 </button>
                 <button
                   onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => { setOpenMenu(null); setShowCurlStudio(true) }}
+                >
+                  <span>{locale === 'zh' ? 'cURL 解析与转换…' : 'cURL Converter…'}</span>
+                </button>
+                <button
+                  onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => { setOpenMenu(null); setShowDocHealth(true) }}
+                >
+                  <span>{locale === 'zh' ? '文档统计与隐藏字符体检…' : 'Document Health Check…'}</span>
+                </button>
+                <button
+                  onMouseEnter={() => setEditSubMenu(null)}
                   onClick={() => { setOpenMenu(null); setShowMacro(true) }}
                 >
                   <span>{t.macroStudio}</span>
@@ -3422,6 +3441,38 @@ function App() {
           }}
           onNotify={notify}
           onClose={() => setShowRegexLab(false)}
+        />
+
+        <CurlStudioModal
+          open={showCurlStudio}
+          locale={locale}
+          initialText={cursor.selected > 0 && cursor.selTo > cursor.selFrom ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content}
+          onExportTab={(title, text, language) => {
+            const nt: Tab = {
+              id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              name: title,
+              content: text,
+              dirty: true,
+              language,
+              encoding: 'UTF-8',
+              lineEnding: 'LF',
+            }
+            setTabs((prev) => [...prev, nt])
+            setActive(nt.id)
+          }}
+          onNotify={notify}
+          onClose={() => setShowCurlStudio(false)}
+        />
+
+        <DocHealthModal
+          open={showDocHealth}
+          locale={locale}
+          content={current.content}
+          onSanitize={(cleaned) => {
+            updateCurrent({ content: cleaned, dirty: true })
+            notify(locale === 'zh' ? '已清理文档中的隐藏字符与尾随空格' : 'Sanitized hidden chars and trailing spaces')
+          }}
+          onClose={() => setShowDocHealth(false)}
         />
 
         <SessionsModal
@@ -3924,6 +3975,7 @@ function App() {
             previewRef={mdPreviewRef}
             onNotify={notify}
             onExportHtml={() => void handleExportHtml()}
+            onToggleTaskCheckbox={(idx) => updateCurrent({ content: toggleMarkdownCheckboxAt(current.content, idx), dirty: true })}
           />
         )}
         {splitTab && !showPreviewPane && (

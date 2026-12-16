@@ -14,6 +14,7 @@ interface MarkdownPreviewProps {
   previewRef: React.RefObject<HTMLElement | null>
   onNotify: (msg: string) => void
   onExportHtml: () => void
+  onToggleTaskCheckbox?: (index: number) => void
 }
 
 export const MarkdownPreview = React.memo(function MarkdownPreview({
@@ -27,6 +28,7 @@ export const MarkdownPreview = React.memo(function MarkdownPreview({
   previewRef,
   onNotify,
   onExportHtml,
+  onToggleTaskCheckbox,
 }: MarkdownPreviewProps) {
   const [showToc, setShowToc] = useState(false)
   const imgCacheRef = useRef<Map<string, string>>(new Map())
@@ -82,6 +84,15 @@ export const MarkdownPreview = React.memo(function MarkdownPreview({
       className={'md-preview ' + (fullMode ? 'md-preview-full' : '')}
       onClick={(e) => {
         const target = e.target as HTMLElement | null
+        if (target && target.tagName === 'INPUT' && (target as HTMLInputElement).type === 'checkbox' && onToggleTaskCheckbox) {
+          const container = previewRef.current
+          if (container) {
+            const boxes = Array.from(container.querySelectorAll('.md-doc input[type="checkbox"]'))
+            const idx = boxes.indexOf(target)
+            if (idx >= 0) onToggleTaskCheckbox(idx)
+          }
+          return
+        }
         const btn = target?.closest?.('.md-copy-btn') as HTMLButtonElement | null
         if (!btn) return
         const code = btn.closest('.md-code-block')?.querySelector('pre code')?.textContent ?? ''
