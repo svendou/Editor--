@@ -369,3 +369,18 @@ export async function clearRecoveryDrafts(): Promise<void> {
   if (!isTauri()) return
   await tauriInvoke<void>('clear_recovery_drafts')
 }
+
+export async function sshListDir(target: string, remoteDir: string, port?: number): Promise<string[]> {
+  if (!isTauri()) return []
+  return tauriInvoke<string[]>('ssh_list_dir', { target, remoteDir, port: port ?? null })
+}
+
+export async function sshReadFile(target: string, remotePath: string, port?: number): Promise<string> {
+  if (!isTauri()) throw new Error('SSH remote editing requires desktop app')
+  return tauriInvoke<string>('ssh_read_file', { target, remotePath, port: port ?? null })
+}
+
+export async function sshWriteFile(target: string, remotePath: string, content: string, port?: number): Promise<void> {
+  if (!isTauri()) throw new Error('SSH remote editing requires desktop app')
+  await tauriInvoke<void>('ssh_write_file', { target, remotePath, content, port: port ?? null })
+}

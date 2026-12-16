@@ -36,6 +36,8 @@ import { UserScriptsModal } from './components/UserScriptsModal'
 import { CronModal } from './components/CronModal'
 import { ExternalToolsModal } from './components/ExternalToolsModal'
 import { maskSensitiveText, renderCodeCardSvg } from './lib/codeCard'
+import { RemoteSshModal } from './components/RemoteSshModal'
+import { exportProfileBundle, importProfileBundle } from './lib/profileSync'
 import { applyCustomThemeToDom, loadCustomTheme, saveCustomTheme, type CustomThemeConfig } from './lib/themeEngine'
 import { toggleMarkdownCheckboxAt } from './lib/docHealth'
 import { FILE_TEMPLATES } from './lib/templates'
@@ -122,7 +124,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '3.3.0'
+const APP_VERSION = '4.0.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -192,6 +194,7 @@ function App() {
   const [showUserScripts, setShowUserScripts] = useState(false)
   const [showCron, setShowCron] = useState(false)
   const [showExtTools, setShowExtTools] = useState(false)
+  const [showRemoteSsh, setShowRemoteSsh] = useState(false)
   const [showQuickBar, setShowQuickBar] = useState(() => localStorage.getItem('editormm-quickbar') === 'true')
   useEffect(() => { localStorage.setItem('editormm-quickbar', String(showQuickBar)) }, [showQuickBar])
   const [customTheme, setCustomTheme] = useState<CustomThemeConfig>(loadCustomTheme)
@@ -2307,6 +2310,7 @@ function App() {
         if (showUserScripts) setShowUserScripts(false)
         if (showCron) setShowCron(false)
         if (showExtTools) setShowExtTools(false)
+        if (showRemoteSsh) setShowRemoteSsh(false)
         if (replacePreview) setReplacePreview(null)
         if (showGoto) setShowGoto(false)
         if (pendingCloseId) setPendingCloseId(null)
@@ -2753,6 +2757,33 @@ function App() {
                 <button onMouseEnter={() => setFileSubMenu(null)} onClick={reopenClosedTab}><span>{t.reopenClosed}</span><kbd>{mac ? '⇧⌘T' : 'Ctrl+Shift+T'}</kbd></button>
                 <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => { setOpenMenu(null); setShowSessions(true) }}>
                   <span>{locale === 'zh' ? '工作区标签快照…' : 'Workspace Sessions…'}</span>
+                </button>
+                <button onMouseEnter={() => setFileSubMenu(null)} onClick={() => { setOpenMenu(null); setShowRemoteSsh(true) }}>
+                  <span>{locale === 'zh' ? 'SSH 远程文件直编…' : 'Open Remote SSH File…'}</span>
+                </button>
+                <button
+                  onMouseEnter={() => setFileSubMenu(null)}
+                  onClick={async () => {
+                    setOpenMenu(null)
+                    const bundle = JSON.stringify(exportProfileBundle(), null, 2)
+                    const saved = await saveFileAs('editormm-profile.json', bundle, 'UTF-8')
+                    if (saved) notify(locale === 'zh' ? `已导出全量配置：${saved.name}` : `Exported profile: ${saved.name}`)
+                  }}
+                >
+                  <span>{locale === 'zh' ? '导出全量配置快照…' : 'Export Profile Bundle…'}</span>
+                </button>
+                <button
+                  onMouseEnter={() => setFileSubMenu(null)}
+                  onClick={async () => {
+                    setOpenMenu(null)
+                    const opened = await pickAndOpenFile()
+                    if (!opened) return
+                    const res = importProfileBundle(opened.content)
+                    if (res.error) notify(res.error)
+                    else notify(locale === 'zh' ? `已导入 ${res.importedCount} 项配置（重启或刷新后完全生效）` : `Imported ${res.importedCount} settings`)
+                  }}
+                >
+                  <span>{locale === 'zh' ? '导入全量配置快照…' : 'Import Profile Bundle…'}</span>
                 </button>
                 {recentFiles.length > 0 && (
                   <div
@@ -3656,6 +3687,29 @@ function App() {
             }
           }}
           onClose={() => setShowExtTools(false)}
+        />
+
+        <RemoteSshModal
+          open={showRemoteSsh}
+          locale={locale}
+          currentContent={current.content}
+          onOpenRemoteTab={(target, port, remotePath, content) => {
+            const fname = remotePath.split('/').pop() || 'remote.txt'
+            const nt: Tab = {
+              id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              name: `[SSH] ${fname}`,
+              content,
+              dirty: false,
+              language: detectLanguage(fname, content),
+              encoding: 'UTF-8',
+              lineEnding: 'LF',
+            }
+            setTabs((prev) => [...prev, nt])
+            setActive(nt.id)
+            notify(locale === 'zh' ? `已拉取远程文件 ${target}:${port}${remotePath}` : `Opened ${target}:${remotePath}`)
+          }}
+          onNotify={notify}
+          onClose={() => setShowRemoteSsh(false)}
         />
 
         <SessionsModal

@@ -36,6 +36,7 @@ const userScripts = loadLib('userScripts')
 const cronParser = loadLib('cronParser')
 const externalTools = loadLib('externalTools')
 const codeCard = loadLib('codeCard')
+const profileSync = loadLib('profileSync')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -444,4 +445,21 @@ test('codeCard: renders SVG card and masks sensitive credentials', () => {
   assert.equal(masked.count, 3)
   assert.equal(masked.masked.includes('supersecret123'), false)
   assert.equal(masked.masked.includes('abcdef1234567890'), false)
+})
+
+test('profileSync: exports and imports allowlisted Editor-- settings safely', () => {
+  const store = new Map([['editormm-theme', 'nord'], ['unrelated-key', 'ignore']])
+  const mockStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, v),
+  }
+  const bundle = profileSync.exportProfileBundle(mockStorage)
+  assert.equal(bundle.entries['editormm-theme'], 'nord')
+  assert.equal('unrelated-key' in bundle.entries, false)
+  const target = new Map()
+  const res = profileSync.importProfileBundle(JSON.stringify(bundle), {
+    setItem: (k, v) => target.set(k, v),
+  })
+  assert.equal(res.importedCount, 1)
+  assert.equal(target.get('editormm-theme'), 'nord')
 })

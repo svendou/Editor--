@@ -5,6 +5,7 @@ mod fs_ops;
 mod git_ops;
 mod large_file;
 mod recovery;
+mod remote_ssh;
 mod runner;
 mod updater;
 
@@ -216,6 +217,9 @@ fn main() {
             recovery::load_recovery_drafts,
             recovery::delete_recovery_draft,
             recovery::clear_recovery_drafts,
+            remote_ssh::ssh_list_dir,
+            remote_ssh::ssh_read_file,
+            remote_ssh::ssh_write_file,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Editor--");
