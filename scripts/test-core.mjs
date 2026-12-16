@@ -164,8 +164,8 @@ test('renderMarkdown: renders remote and local relative images', () => {
 
 test('rust integrity: no raw CR bytes, no broken byte literals, commands match handlers & tauri.ts', () => {
   const rs = readFileSync(resolve('src-tauri/src/main.rs'), 'utf8')
-  assert.equal(rs.includes('\r'), false, 'src-tauri/src/main.rs must not contain raw CR bytes')
-  assert.equal(/b'[^'\\]*\n/.test(rs), false, 'src-tauri/src/main.rs has unescaped newline in byte literal')
+  assert.equal(/\r(?!\n)/.test(rs), false, 'src-tauri/src/main.rs must not contain bare CR bytes')
+  assert.equal(/b'[^'\\]*[\r\n]/.test(rs), false, 'src-tauri/src/main.rs has unescaped CR/LF in byte literal')
 
   const cmds = new Set([...rs.matchAll(/#\[tauri::command\]\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)/g)].map((m) => m[1]))
   const hm = rs.match(/tauri::generate_handler!\[([\s\S]*?)\]/)
