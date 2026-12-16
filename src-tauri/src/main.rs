@@ -823,6 +823,55 @@ async fn download_and_install_update(
     }
 }
 
+
+#[tauri::command]
+fn create_fs_entry(parent_dir: String, name: String, is_dir: bool) -> Result<String, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('\\') || trimmed == "." || trimmed == ".." {
+        return Err("Invalid file or folder name".to_string());
+    }
+    let target = Path::new(&parent_dir).join(trimmed);
+    if target.exists() {
+        return Err("Target already exists".to_string());
+    }
+    if is_dir {
+        std::fs::create_dir_all(&target).map_err(|e| format!("Failed to create folder: {e}"))?;
+    } else {
+        std::fs::write(&target, b"").map_err(|e| format!("Failed to create file: {e}"))?;
+    }
+    Ok(clean_os_path(&target))
+}
+
+#[tauri::command]
+fn rename_fs_entry(old_path: String, new_name: String) -> Result<String, String> {
+    let trimmed = new_name.trim();
+    if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('\\') || trimmed == "." || trimmed == ".." {
+        return Err("Invalid name".to_string());
+    }
+    let src = Path::new(&old_path);
+    let parent = src.parent().ok_or_else(|| "Invalid parent path".to_string())?;
+    let dst = parent.join(trimmed);
+    if dst.exists() {
+        return Err("Target already exists".to_string());
+    }
+    std::fs::rename(src, &dst).map_err(|e| format!("Failed to rename: {e}"))?;
+    Ok(clean_os_path(&dst))
+}
+
+#[tauri::command]
+fn delete_fs_entry(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    if !p.exists() {
+        return Ok(());
+    }
+    if p.is_dir() {
+        std::fs::remove_dir_all(p).map_err(|e| format!("Failed to delete folder: {e}"))?;
+    } else {
+        std::fs::remove_file(p).map_err(|e| format!("Failed to delete file: {e}"))?;
+    }
+    Ok(())
+}
+
 fn main() {
     let initial_files: Vec<String> = std::env::args()
         .skip(1)
@@ -879,6 +928,9 @@ fn main() {
             list_directory_tree,
             reveal_in_explorer,
             read_file_hex,
+            create_fs_entry,
+            rename_fs_entry,
+            delete_fs_entry,
             pick_folder,
             search_in_directory,
             replace_in_directory,

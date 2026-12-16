@@ -241,3 +241,16 @@ export interface HexDump {
 export async function readFileHex(path: string, maxBytes = 131072): Promise<HexDump> {
   return tauriInvoke<HexDump>('read_file_hex', { path, maxBytes })
 }
+
+
+export async function createFsEntry(parentDir: string, name: string, isDir: boolean): Promise<string> {
+  return tauriInvoke<string>('create_fs_entry', { parentDir, name, isDir })
+}
+
+export async function renameFsEntry(oldPath: string, newName: string): Promise<string> {
+  return tauriInvoke<string>('rename_fs_entry', { oldPath, newName })
+}
+
+export async function deleteFsEntry(path: string): Promise<void> {
+  await tauriInvoke<void>('delete_fs_entry', { path })
+}
