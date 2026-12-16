@@ -39,6 +39,7 @@ const codeCard = loadLib('codeCard')
 const profileSync = loadLib('profileSync')
 const colorTools = loadLib('colorTools')
 const cryptoBase = loadLib('cryptoBase')
+const aiClient = loadLib('aiClient')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -485,4 +486,12 @@ test('cryptoBase: converts 64-bit integers across bases and encodes UTF-8 hex', 
   const big = cryptoBase.convertNumberBase('9007199254740993', 10)
   assert.equal(big.dec, '9007199254740993')
   assert.equal(cryptoBase.textToUtf8Hex('AB'), '41 42')
+})
+
+test('aiClient: builds OpenAI-compatible payload with language context', () => {
+  const payload = aiClient.buildAiRequestPayload('qwen2.5-coder:7b', 'Explain this', 'const a = 1', 'TypeScript')
+  assert.equal(payload.model, 'qwen2.5-coder:7b')
+  assert.equal(payload.messages.length, 2)
+  assert.match(payload.messages[1].content, /\[Language: TypeScript\]/)
+  assert.match(payload.messages[1].content, /const a = 1/)
 })

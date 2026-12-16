@@ -39,6 +39,7 @@ import { maskSensitiveText, renderCodeCardSvg } from './lib/codeCard'
 import { RemoteSshModal } from './components/RemoteSshModal'
 import { ColorStudioModal } from './components/ColorStudioModal'
 import { BaseConverterModal } from './components/BaseConverterModal'
+import { AiAssistantModal } from './components/AiAssistantModal'
 import { exportProfileBundle, importProfileBundle } from './lib/profileSync'
 import { applyCustomThemeToDom, loadCustomTheme, saveCustomTheme, type CustomThemeConfig } from './lib/themeEngine'
 import { toggleMarkdownCheckboxAt } from './lib/docHealth'
@@ -126,7 +127,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '4.2.0'
+const APP_VERSION = '5.0.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -199,6 +200,7 @@ function App() {
   const [showRemoteSsh, setShowRemoteSsh] = useState(false)
   const [showColorStudio, setShowColorStudio] = useState(false)
   const [showBaseConv, setShowBaseConv] = useState(false)
+  const [showAiModal, setShowAiModal] = useState(false)
   const [showQuickBar, setShowQuickBar] = useState(() => localStorage.getItem('editormm-quickbar') === 'true')
   useEffect(() => { localStorage.setItem('editormm-quickbar', String(showQuickBar)) }, [showQuickBar])
   const [customTheme, setCustomTheme] = useState<CustomThemeConfig>(loadCustomTheme)
@@ -2266,6 +2268,9 @@ function App() {
       } else if (e.altKey && !mod && !e.shiftKey && k === 'c') {
         e.preventDefault()
         setShowColumnEdit(true)
+      } else if (mod && e.shiftKey && k === 'i') {
+        e.preventDefault()
+        setShowAiModal((v) => !v)
       } else if (mod && e.shiftKey && k === 'v') {
         e.preventDefault()
         setMdMode((m) => (m === 'edit' ? 'split' : m === 'split' ? 'preview' : 'edit'))
@@ -2317,6 +2322,7 @@ function App() {
         if (showRemoteSsh) setShowRemoteSsh(false)
         if (showColorStudio) setShowColorStudio(false)
         if (showBaseConv) setShowBaseConv(false)
+        if (showAiModal) setShowAiModal(false)
         if (replacePreview) setReplacePreview(null)
         if (showGoto) setShowGoto(false)
         if (pendingCloseId) setPendingCloseId(null)
@@ -3128,6 +3134,12 @@ function App() {
                 </button>
                 <button
                   onMouseEnter={() => setEditSubMenu(null)}
+                  onClick={() => { setOpenMenu(null); setShowAiModal(true) }}
+                >
+                  <span>{locale === 'zh' ? 'AI 轻助手 (BYOK / Ollama)…' : 'AI Assistant…'}</span><kbd>{mac ? '⇧⌘I' : 'Ctrl+Shift+I'}</kbd>
+                </button>
+                <button
+                  onMouseEnter={() => setEditSubMenu(null)}
                   onClick={() => { setOpenMenu(null); setShowMacro(true) }}
                 >
                   <span>{t.macroStudio}</span>
@@ -3352,6 +3364,7 @@ function App() {
           <button type="button" className="qa-btn" onClick={() => setShowCurlStudio(true)}>cURL</button>
           <button type="button" className="qa-btn" onClick={() => setShowCron(true)}>Cron</button>
           <button type="button" className="qa-btn" onClick={() => setShowDocHealth(true)}>{locale === 'zh' ? '文档体检' : 'Health'}</button>
+          <button type="button" className="qa-btn" onClick={() => setShowAiModal(true)}>AI</button>
         </div>
       )}
 
@@ -3744,6 +3757,37 @@ function App() {
           initialText={cursor.selectedText}
           onNotify={notify}
           onClose={() => setShowBaseConv(false)}
+        />
+
+        <AiAssistantModal
+          open={showAiModal}
+          locale={locale}
+          targetText={cursor.selected > 0 && cursor.selTo > cursor.selFrom ? current.content.slice(cursor.selFrom, cursor.selTo) : current.content}
+          hasSelection={cursor.selected > 0 && cursor.selTo > cursor.selFrom}
+          language={current.language}
+          onApplyText={(nextText) => {
+            if (cursor.selected > 0 && cursor.selTo > cursor.selFrom) {
+              updateCurrent({ content: current.content.slice(0, cursor.selFrom) + nextText + current.content.slice(cursor.selTo), dirty: true })
+            } else {
+              updateCurrent({ content: nextText, dirty: true })
+            }
+            notify(locale === 'zh' ? '已应用 AI 回复' : 'Applied AI response')
+          }}
+          onExportTab={(title, text) => {
+            const nt: Tab = {
+              id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              name: title,
+              content: text,
+              dirty: true,
+              language: 'Markdown',
+              encoding: 'UTF-8',
+              lineEnding: 'LF',
+            }
+            setTabs((prev) => [...prev, nt])
+            setActive(nt.id)
+          }}
+          onNotify={notify}
+          onClose={() => setShowAiModal(false)}
         />
 
         <SessionsModal

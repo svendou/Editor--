@@ -115,7 +115,16 @@ fn main() {
     let initial_files: Vec<String> = std::env::args()
         .skip(1)
         .filter_map(|arg| {
-            let p = Path::new(&arg);
+            let candidate = if let Some((base, line_part)) = arg.rsplit_once(':') {
+                if !base.is_empty() && line_part.chars().all(|c| c.is_ascii_digit()) && Path::new(base).is_file() {
+                    base
+                } else {
+                    arg.as_str()
+                }
+            } else {
+                arg.as_str()
+            };
+            let p = Path::new(candidate);
             if p.is_file() {
                 let canon = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
                 Some(clean_os_path(&canon))
