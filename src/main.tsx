@@ -129,7 +129,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '5.4.0'
+const APP_VERSION = '6.0.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -289,6 +289,7 @@ function App() {
   const [bookmarksMap, setBookmarksMap] = useState<Record<string, number[]>>({})
   const [diffState, setDiffState] = useState<{ leftTitle: string; rightTitle: string; leftText: string; rightText: string } | null>(null)
   const [splitTabId, setSplitTabId] = useState<string | null>(null)
+  const [splitDir, setSplitDir] = useState<'vertical' | 'horizontal'>('vertical')
   const [tailing, setTailing] = useState(false)
   const [scrollToBottomSeq, setScrollToBottomSeq] = useState(0)
   const [foldAction, setFoldAction] = useState<{ kind: 'foldAll' | 'unfoldAll'; seq: number } | null>(null)
@@ -4332,6 +4333,13 @@ function App() {
         {splitTab && !showPreviewPane && (
           <section className="split-pane">
             <div className="split-pane-head">
+              <button
+                type="button"
+                className="mini-action"
+                onClick={() => setSplitDir((d) => (d === 'vertical' ? 'horizontal' : 'vertical'))}
+              >
+                {splitDir === 'vertical' ? (locale === 'zh' ? '切换上下分屏' : 'Split Horizontal') : (locale === 'zh' ? '切换左右分屏' : 'Split Vertical')}
+              </button>
               <select
                 className="split-select"
                 value={splitTab.id}

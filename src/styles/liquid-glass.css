@@ -4876,3 +4876,19 @@ input[type='number']::-webkit-outer-spin-button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* === v6.0 Horizontal/Vertical Split & Chunk Slider === */
+.editor-stage.split-horizontal {
+  flex-direction: column;
+}
+.editor-stage.split-horizontal .split-pane {
+  border-left: none;
+  border-top: 1px solid var(--border);
+  width: 100%;
+  height: 46%;
+}
+.chunk-slider {
+  width: 120px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
