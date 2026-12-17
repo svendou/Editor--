@@ -330,3 +330,19 @@ export function computeSelectionStats(text: string): NumericStats | null {
     avg: Number((sum / count).toFixed(4)),
   }
 }
+
+export function countExactOccurrences(content: string, needle: string, cap = 9999): number {
+  const q = needle.trim()
+  if (!q || q.length < 2 || q.length > 120 || q.includes('\n') || content.length > 2_000_000) {
+    return 0
+  }
+  let count = 0
+  let pos = 0
+  while (count < cap) {
+    const idx = content.indexOf(q, pos)
+    if (idx === -1) break
+    count += 1
+    pos = idx + q.length
+  }
+  return count
+}

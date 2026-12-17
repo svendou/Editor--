@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Lock, Minus, Pin, Plus, Square, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown, Lock, Minus, Pin, Plus, Square, X } from 'lucide-react'
 import type { Locale } from '../lib/i18n'
 import {
   closeWindow,
@@ -75,6 +75,26 @@ export function TabBar({
   onCancelRename,
 }: TabBarProps) {
   const [isMaximized, setIsMaximized] = useState(false)
+  const [showTabList, setShowTabList] = useState(false)
+  const [tabFilter, setTabFilter] = useState('')
+  const tabListRef = useRef<HTMLDivElement>(null)
+
+  const filteredTabs = useMemo(() => {
+    const q = tabFilter.trim().toLowerCase()
+    if (!q) return tabs
+    return tabs.filter((tb) => tb.name.toLowerCase().includes(q) || (tb.path || '').toLowerCase().includes(q))
+  }, [tabs, tabFilter])
+
+  useEffect(() => {
+    if (!showTabList) return
+    const onDown = (ev: MouseEvent) => {
+      if (tabListRef.current && !tabListRef.current.contains(ev.target as Node)) {
+        setShowTabList(false)
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [showTabList])
 
   const syncMaximized = useCallback(() => {
     if (!isTauri()) return
@@ -238,6 +258,58 @@ export function TabBar({
         <button className="icon-btn new-tab" title={`${labels.newTab} (${mac ? '⌘N' : 'Ctrl+N'})`} onClick={onCreateTab}>
           <Plus size={14} />
         </button>
+        {tabs.length >= 2 && (
+          <div className="tab-switcher-wrap" ref={tabListRef}>
+            <button
+              type="button"
+              className={'icon-btn new-tab' + (showTabList ? ' active' : '')}
+              title={locale === 'zh' ? `所有标签 (${tabs.length})` : `All tabs (${tabs.length})`}
+              onClick={() => {
+                setShowTabList((v) => !v)
+                setTabFilter('')
+              }}
+            >
+              <ChevronDown size={13} />
+            </button>
+            {showTabList && (
+              <div className="tab-switcher-pop glass-float" onMouseDown={(e) => e.stopPropagation()}>
+                <input
+                  className="tab-switcher-input"
+                  autoFocus
+                  value={tabFilter}
+                  onChange={(e) => setTabFilter(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setShowTabList(false)
+                    else if (e.key === 'Enter' && filteredTabs[0]) {
+                      onSelectTab(filteredTabs[0].id)
+                      setShowTabList(false)
+                    }
+                  }}
+                  placeholder={locale === 'zh' ? `筛选 ${tabs.length} 个已开标签…` : `Filter ${tabs.length} open tabs…`}
+                />
+                <div className="tab-switcher-list">
+                  {filteredTabs.map((tb) => (
+                    <button
+                      key={tb.id}
+                      type="button"
+                      className={'tab-switcher-item' + (tb.id === activeId ? ' active' : '')}
+                      onClick={() => {
+                        onSelectTab(tb.id)
+                        setShowTabList(false)
+                      }}
+                    >
+                      <span className="ts-name">
+                        {tb.pinned && <Pin size={10} style={{ marginRight: 4 }} />}
+                        {tb.name}
+                      </span>
+                      {tb.dirty && <span className="dirty-dot" />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {isTauri() && !mac && (

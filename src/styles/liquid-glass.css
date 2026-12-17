@@ -4816,3 +4816,63 @@ input[type='number']::-webkit-outer-spin-button {
   border-color: rgba(56, 189, 248, 0.45);
   color: var(--accent);
 }
+
+/* === v5.2 Tab Switcher Dropdown === */
+.tab-switcher-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.tab-switcher-pop {
+  position: fixed;
+  top: 40px;
+  right: 120px;
+  width: 260px;
+  max-height: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 12px;
+  z-index: 90;
+}
+.tab-switcher-input {
+  width: 100%;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 12px;
+  outline: none;
+}
+.tab-switcher-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  max-height: 290px;
+}
+.tab-switcher-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  text-align: left;
+}
+.tab-switcher-item:hover,
+.tab-switcher-item.active {
+  background: rgba(56, 189, 248, 0.16);
+}
+.ts-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

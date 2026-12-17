@@ -495,3 +495,9 @@ test('aiClient: builds OpenAI-compatible payload with language context', () => {
   assert.match(payload.messages[1].content, /\[Language: TypeScript\]/)
   assert.match(payload.messages[1].content, /const a = 1/)
 })
+
+test('devTools.countExactOccurrences: counts exact non-overlapping matches safely', () => {
+  assert.equal(devTools.countExactOccurrences('foo bar foo baz foo', 'foo'), 3)
+  assert.equal(devTools.countExactOccurrences('aaaa', 'aa'), 2)
+  assert.equal(devTools.countExactOccurrences('hello', 'a'), 0)
+})

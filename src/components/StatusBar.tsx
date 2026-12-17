@@ -1,8 +1,9 @@
+import { useMemo } from 'react'
 import { ArrowUpCircle, Check, ChevronUp, GitBranch, Lock } from 'lucide-react'
 import type { CursorInfo } from './CodeEditor'
 import { SUPPORTED_LANGUAGES } from '../lib/detectLanguage'
 import type { I18N, Locale } from '../lib/i18n'
-import type { NumericStats } from '../lib/devTools'
+import { countExactOccurrences, type NumericStats } from '../lib/devTools'
 import type { GitStatusInfo } from '../lib/tauri'
 import type { SyntaxIssue } from '../lib/validateSyntax'
 import { SUPPORTED_ENCODINGS, type Tab } from '../types/editor'
@@ -59,6 +60,7 @@ interface StatusBarProps {
 
 export function StatusBar(p: StatusBarProps) {
   const { current, locale, t, mac } = p
+  const selMatches = useMemo(() => countExactOccurrences(current.content, p.cursor.selectedText), [current.content, p.cursor.selectedText])
   return (
     <footer className="statusbar">
       <span
@@ -86,6 +88,14 @@ export function StatusBar(p: StatusBarProps) {
           >
             ⚠ L{p.syntaxIssue.line}: {p.syntaxIssue.message.slice(0, 38)}
           </button>
+        )}
+        {selMatches >= 2 && (
+          <span
+            className="status-tag"
+            title={locale === 'zh' ? '当前选中文本在全文中的出现次数' : 'Occurrences of selection in document'}
+          >
+            {locale === 'zh' ? `命中 ${selMatches} 处` : `${selMatches} matches`}
+          </span>
         )}
         {p.selectionMath && (
           <button
