@@ -127,7 +127,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '5.2.0'
+const APP_VERSION = '5.3.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -2422,7 +2422,7 @@ function App() {
     return () => window.clearTimeout(timer)
   }, [current.chunked, current.content, current.language, current.largeFile])
   const isMarkdown = current.language === 'Markdown'
-  const isCsv = /\.(csv|tsv)$/i.test(current.name)
+  const isCsv = /\.(csv|tsv|jsonl|ndjson)$/i.test(current.name)
   const showEditorPane = !isMarkdown || mdMode !== 'preview'
   const showPreviewPane = isMarkdown && mdMode !== 'edit'
   const previewHtml = useMemo(

@@ -174,3 +174,37 @@ export function tableToSqlInsert(headers: string[], rows: string[][], tableName 
     })
     .join('\n')
 }
+
+export function parseJsonLinesTable(content: string): ParsedTable {
+  const lines = content
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+  const keyOrder: string[] = []
+  const keySet = new Set<string>()
+  const records: Array<Record<string, string>> = []
+
+  for (const ln of lines) {
+    try {
+      const parsed = JSON.parse(ln)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const rec: Record<string, string> = {}
+        for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+          if (!keySet.has(k) && keyOrder.length < 60) {
+            keySet.add(k)
+            keyOrder.push(k)
+          }
+          rec[k] = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)
+        }
+        records.push(rec)
+      }
+    } catch {
+      // skip non-JSON lines
+    }
+  }
+
+  const rows = records.map((rec) => keyOrder.map((k) => rec[k] ?? ''))
+  return { headers: keyOrder, rows, delimiter: ',', totalRows: rows.length }
+}

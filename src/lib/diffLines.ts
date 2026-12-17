@@ -126,3 +126,24 @@ export function computeInlineDiff(oldStr: string, newStr: string): {
   }
   return { left, right }
 }
+
+function sortKeysDeep(val: unknown): unknown {
+  if (Array.isArray(val)) return val.map(sortKeysDeep)
+  if (val !== null && typeof val === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const k of Object.keys(val as Record<string, unknown>).sort()) {
+      out[k] = sortKeysDeep((val as Record<string, unknown>)[k])
+    }
+    return out
+  }
+  return val
+}
+
+export function normalizeSemanticJson(text: string): string {
+  try {
+    const parsed = JSON.parse(text)
+    return JSON.stringify(sortKeysDeep(parsed), null, 2)
+  } catch {
+    return text
+  }
+}

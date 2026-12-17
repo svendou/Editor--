@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ArrowLeftRight, Copy, Filter, X } from 'lucide-react'
-import { computeInlineDiff, computeLineDiff, type InlineSegment } from '../lib/diffLines'
+import { computeInlineDiff, computeLineDiff, normalizeSemanticJson, type InlineSegment } from '../lib/diffLines'
 
 interface DiffViewProps {
   leftTitle: string
@@ -24,13 +24,16 @@ export function DiffView({
   const zh = locale === 'zh'
   const [swapped, setSwapped] = useState(false)
   const [changesOnly, setChangesOnly] = useState(false)
+  const [semanticJson, setSemanticJson] = useState(false)
   const [copied, setCopied] = useState(false)
   const [visibleLimit, setVisibleLimit] = useState(800)
 
   const aTitle = swapped ? rightTitle : leftTitle
   const bTitle = swapped ? leftTitle : rightTitle
-  const aText = swapped ? rightText : leftText
-  const bText = swapped ? leftText : rightText
+  const rawAText = swapped ? rightText : leftText
+  const rawBText = swapped ? leftText : rightText
+  const aText = useMemo(() => (semanticJson ? normalizeSemanticJson(rawAText) : rawAText), [rawAText, semanticJson])
+  const bText = useMemo(() => (semanticJson ? normalizeSemanticJson(rawBText) : rawBText), [rawBText, semanticJson])
 
   const diff = useMemo(() => computeLineDiff(aText, bText), [aText, bText])
 
@@ -108,6 +111,26 @@ export function DiffView({
           <span className="diff-stat del">-{diff.removed}</span>
         </div>
         <div className="diff-actions">
+          <button
+            type="button"
+            className={'mini-action' + (semanticJson ? ' active' : '')}
+            onClick={() => setSemanticJson((v) => !v)}
+            title={zh ? '忽略 JSON 键顺序与空白，只对比语义差异' : 'Ignore JSON key order & whitespace'}
+          >
+            {zh ? '忽略键序 (JSON)' : 'Semantic JSON'}
+          </button>
+          {onApplyRight && (
+            <button
+              type="button"
+              className="mini-action"
+              onClick={() => {
+                onApplyRight(bText)
+                onClose()
+              }}
+            >
+              {zh ? '应用右侧版本' : 'Apply Right'}
+            </button>
+          )}
           <button
             className={'mini-action' + (changesOnly ? ' active' : '')}
             onClick={() => setChangesOnly((v) => !v)}

@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Search, Table2 } from 'lucide-react'
 import {
   computeColumnStats,
   parseDelimitedTable,
+  parseJsonLinesTable,
   serializeDelimitedTable,
   sortTableRows,
   tableToJson,
@@ -35,7 +36,8 @@ export const CsvTableView = React.memo(function CsvTableView({
   const [limit, setLimit] = useState(200)
   const [editing, setEditing] = useState<{ row: number; col: number; val: string } | null>(null)
 
-  const table = useMemo(() => parseDelimitedTable(content, undefined, fileName), [content, fileName])
+  const isJsonl = /\.(jsonl|ndjson)$/i.test(fileName)
+  const table = useMemo(() => (isJsonl ? parseJsonLinesTable(content) : parseDelimitedTable(content, undefined, fileName)), [content, fileName, isJsonl])
 
   const indexedRows = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -91,7 +93,7 @@ export const CsvTableView = React.memo(function CsvTableView({
         <div className="csv-toolbar-left">
           <Table2 size={14} />
           <span className="csv-badge">
-            {table.delimiter === '\t' ? 'TSV' : 'CSV'} · {indexedRows.length} / {table.totalRows}{' '}
+            {isJsonl ? 'JSONL' : table.delimiter === '\t' ? 'TSV' : 'CSV'} · {indexedRows.length} / {table.totalRows}{' '}
             {zh ? '行' : 'rows'} · {table.headers.length} {zh ? '列' : 'cols'}
           </span>
           {colStats && selectedCol !== null && (
@@ -189,7 +191,7 @@ export const CsvTableView = React.memo(function CsvTableView({
                           onNotify(zh ? '已复制单元格内容' : 'Copied cell')
                         }}
                         onDoubleClick={() => {
-                          if (!onUpdateContent || rowObj.origIdx < 0) return
+                          if (!onUpdateContent || isJsonl || rowObj.origIdx < 0) return
                           setEditing({ row: rowObj.origIdx, col: cIdx, val: cell })
                         }}
                       >

@@ -501,3 +501,18 @@ test('devTools.countExactOccurrences: counts exact non-overlapping matches safel
   assert.equal(devTools.countExactOccurrences('aaaa', 'aa'), 2)
   assert.equal(devTools.countExactOccurrences('hello', 'a'), 0)
 })
+
+test('csvTable.parseJsonLinesTable: parses JSONL/NDJSON into tabular columns', () => {
+  const jsonl = '{"id":1,"user":"Alice","score":90}\n{"id":2,"user":"Bob","extra":"vip"}'
+  const t = csvTable.parseJsonLinesTable(jsonl)
+  assert.deepEqual(t.headers, ['id', 'user', 'score', 'extra'])
+  assert.equal(t.totalRows, 2)
+  assert.equal(t.rows[0][1], 'Alice')
+  assert.equal(t.rows[1][3], 'vip')
+})
+
+test('diffLines.normalizeSemanticJson: ignores object key order for semantic comparison', () => {
+  const a = '{"b": 2, "a": {"y": 1, "x": 0}}'
+  const b = '{"a": {"x": 0, "y": 1}, "b": 2}'
+  assert.equal(diffLines.normalizeSemanticJson(a), diffLines.normalizeSemanticJson(b))
+})
