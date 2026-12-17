@@ -40,6 +40,7 @@ const profileSync = loadLib('profileSync')
 const colorTools = loadLib('colorTools')
 const cryptoBase = loadLib('cryptoBase')
 const aiClient = loadLib('aiClient')
+const cryptoVault = loadLib('cryptoVault')
 
 test('yamlJson: JSON <-> YAML round-trip', () => {
   const src = JSON.stringify({ name: 'Editor--', version: 1.5, enabled: true, tags: ['mac', 'win'] })
@@ -515,4 +516,13 @@ test('diffLines.normalizeSemanticJson: ignores object key order for semantic com
   const a = '{"b": 2, "a": {"y": 1, "x": 0}}'
   const b = '{"a": {"x": 0, "y": 1}, "b": 2}'
   assert.equal(diffLines.normalizeSemanticJson(a), diffLines.normalizeSemanticJson(b))
+})
+
+test('cryptoVault: encrypts and decrypts text round-trip with AES-256-GCM', async () => {
+  const secret = 'Top secret config: token=xyz-123\n你好世界'
+  const enc = await cryptoVault.encryptTextAesGcm(secret, 'pass1234!')
+  assert.equal(cryptoVault.isEncryptedBlock(enc), true)
+  const dec = await cryptoVault.decryptTextAesGcm(enc, 'pass1234!')
+  assert.equal(dec, secret)
+  await assert.rejects(() => cryptoVault.decryptTextAesGcm(enc, 'wrong-pass'))
 })

@@ -93,4 +93,73 @@ pub async fn git_show_head(file_path: String) -> Result<String, String> {
         .ok_or_else(|| "File not committed in Git HEAD yet".to_string())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCommitEntry {
+    pub hash: String,
+    pub short_hash: String,
+    pub date: String,
+    pub author: String,
+    pub message: String,
+}
 
+#[tauri::command]
+pub async fn git_file_history(file_path: String, limit: Option<usize>) -> Result<Vec<GitCommitEntry>, String> {
+    let p = Path::new(&file_path);
+    let parent = p.parent().ok_or_else(|| "Invalid file path".to_string())?;
+    let top = run_git_cmd(parent, &["rev-parse", "--show-toplevel"])
+        .ok_or_else(|| "Not inside a Git repository".to_string())?;
+    let norm_top = top.replace('\\', "/").trim_end_matches('/').to_string();
+    let norm_file = clean_os_path(p).replace('\\', "/");
+    let rel = norm_file
+        .strip_prefix(&format!("{norm_top}/"))
+        .ok_or_else(|| "File is outside repository".to_string())?;
+    let n = limit.unwrap_or(20).clamp(1, 50).to_string();
+    let out = run_git_cmd(
+        Path::new(&top),
+        &[
+            "log",
+            "-n",
+            &n,
+            "--date=short",
+            "--pretty=format:%H%x1f%h%x1f%ad%x1f%an%x1f%s",
+            "--",
+            rel,
+        ],
+    )
+    .unwrap_or_default();
+    let mut entries = Vec::new();
+    for line in out.lines() {
+        let parts: Vec<&str> = line.split('\x1f').collect();
+        if parts.len() >= 5 {
+            entries.push(GitCommitEntry {
+                hash: parts[0].to_string(),
+                short_hash: parts[1].to_string(),
+                date: parts[2].to_string(),
+                author: parts[3].to_string(),
+                message: parts[4..].join(" "),
+            });
+        }
+    }
+    Ok(entries)
+}
+
+#[tauri::command]
+pub async fn git_show_commit(file_path: String, commit: String) -> Result<String, String> {
+    let c = commit.trim();
+    if c.is_empty() || c.len() > 64 || !c.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return Err("Invalid commit hash".to_string());
+    }
+    let p = Path::new(&file_path);
+    let parent = p.parent().ok_or_else(|| "Invalid file path".to_string())?;
+    let top = run_git_cmd(parent, &["rev-parse", "--show-toplevel"])
+        .ok_or_else(|| "Not inside a Git repository".to_string())?;
+    let norm_top = top.replace('\\', "/").trim_end_matches('/').to_string();
+    let norm_file = clean_os_path(p).replace('\\', "/");
+    let rel = norm_file
+        .strip_prefix(&format!("{norm_top}/"))
+        .ok_or_else(|| "File is outside repository".to_string())?;
+    let spec = format!("{c}:{rel}");
+    run_git_cmd(Path::new(&top), &["show", &spec])
+        .ok_or_else(|| format!("Failed to read {spec} from Git"))
+}

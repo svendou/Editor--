@@ -40,6 +40,8 @@ const RemoteSshModal = lazy(() => import('./components/RemoteSshModal').then((m)
 const ColorStudioModal = lazy(() => import('./components/ColorStudioModal').then((m) => ({ default: m.ColorStudioModal })))
 const BaseConverterModal = lazy(() => import('./components/BaseConverterModal').then((m) => ({ default: m.BaseConverterModal })))
 const AiAssistantModal = lazy(() => import('./components/AiAssistantModal').then((m) => ({ default: m.AiAssistantModal })))
+const GitHistoryModal = lazy(() => import('./components/GitHistoryModal').then((m) => ({ default: m.GitHistoryModal })))
+const VaultModal = lazy(() => import('./components/VaultModal').then((m) => ({ default: m.VaultModal })))
 import { exportProfileBundle, importProfileBundle } from './lib/profileSync'
 import { applyCustomThemeToDom, loadCustomTheme, saveCustomTheme, type CustomThemeConfig } from './lib/themeEngine'
 import { toggleMarkdownCheckboxAt } from './lib/docHealth'
@@ -127,7 +129,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '5.3.0'
+const APP_VERSION = '5.4.0'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -201,6 +203,8 @@ function App() {
   const [showColorStudio, setShowColorStudio] = useState(false)
   const [showBaseConv, setShowBaseConv] = useState(false)
   const [showAiModal, setShowAiModal] = useState(false)
+  const [showGitHistory, setShowGitHistory] = useState(false)
+  const [showVault, setShowVault] = useState(false)
   const [showQuickBar, setShowQuickBar] = useState(() => localStorage.getItem('editormm-quickbar') === 'true')
   useEffect(() => { localStorage.setItem('editormm-quickbar', String(showQuickBar)) }, [showQuickBar])
   const [customTheme, setCustomTheme] = useState<CustomThemeConfig>(loadCustomTheme)
@@ -2323,6 +2327,8 @@ function App() {
         if (showColorStudio) setShowColorStudio(false)
         if (showBaseConv) setShowBaseConv(false)
         if (showAiModal) setShowAiModal(false)
+        if (showGitHistory) setShowGitHistory(false)
+        if (showVault) setShowVault(false)
         if (replacePreview) setReplacePreview(null)
         if (showGoto) setShowGoto(false)
         if (pendingCloseId) setPendingCloseId(null)
@@ -3115,6 +3121,9 @@ function App() {
                       <button onClick={() => { setOpenMenu(null); setShowExtTools(true) }}>
                         <span>{locale === 'zh' ? '自定义外部工具命令…' : 'External Tool Commands…'}</span>
                       </button>
+                      <button onClick={() => { setOpenMenu(null); setShowVault(true) }}>
+                        <span>{locale === 'zh' ? '本地 AES-GCM 加密锁…' : 'Local AES-GCM Vault…'}</span>
+                      </button>
                     </div>
                   )}
                 </div>
@@ -3229,6 +3238,9 @@ function App() {
                       <button onClick={() => void handleDiffWithDisk()}><span>{t.diffWithDisk}</span></button>
                       <button onClick={() => void handleDiffWithClipboard()}><span>{t.diffWithClipboard}</span></button>
                       <button onClick={() => void handleDiffWithGitHead()}><span>{t.diffWithGitHead}</span></button>
+                      <button onClick={() => { setOpenMenu(null); setShowGitHistory(true) }}>
+                        <span>{locale === 'zh' ? 'Git 单文件历史回溯…' : 'Git File History…'}</span>
+                      </button>
                       <div className="pop-sep" />
                       <button onClick={() => { setShowHex((v) => !v); setOpenMenu(null) }}>
                         <span>{t.hexView}</span><em>{showHex ? t.on : t.off}</em>
@@ -3774,6 +3786,44 @@ function App() {
           }}
           onNotify={notify}
           onClose={() => setShowAiModal(false)}
+        /></Suspense>}
+
+        {showGitHistory && <Suspense fallback={null}><GitHistoryModal
+          open={showGitHistory}
+          locale={locale}
+          filePath={current.path}
+          fileName={current.name}
+          onDiffCommit={(title, commitContent) =>
+            setDiffState({
+              leftTitle: current.name,
+              rightTitle: title,
+              leftText: current.content,
+              rightText: commitContent,
+            })
+          }
+          onOpenCommitTab={(title, commitContent) => {
+            const nt: Tab = {
+              id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              name: title,
+              content: commitContent,
+              dirty: false,
+              language: current.language,
+              encoding: 'UTF-8',
+              lineEnding: 'LF',
+            }
+            setTabs((prev) => [...prev, nt])
+            setActive(nt.id)
+          }}
+          onClose={() => setShowGitHistory(false)}
+        /></Suspense>}
+
+        {showVault && <Suspense fallback={null}><VaultModal
+          open={showVault}
+          locale={locale}
+          content={current.content}
+          onApply={(nextText) => updateCurrent({ content: nextText, dirty: true })}
+          onNotify={notify}
+          onClose={() => setShowVault(false)}
         /></Suspense>}
 
         <SessionsModal

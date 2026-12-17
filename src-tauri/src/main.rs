@@ -226,6 +226,8 @@ fn main() {
             large_file::search_large_file,
             git_ops::git_workspace_status,
             git_ops::git_show_head,
+            git_ops::git_file_history,
+            git_ops::git_show_commit,
             runner::run_script,
             updater::download_and_install_update,
             recovery::save_recovery_draft,

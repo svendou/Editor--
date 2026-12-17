@@ -398,3 +398,21 @@ export async function sshTailFile(target: string, remotePath: string, lines = 20
   if (!isTauri()) throw new Error('SSH remote tail requires desktop app')
   return tauriInvoke<string>('ssh_tail_file', { target, remotePath, lines, port: port ?? null })
 }
+
+export interface GitCommitEntry {
+  hash: string
+  shortHash: string
+  date: string
+  author: string
+  message: string
+}
+
+export async function gitFileHistory(filePath: string, limit = 20): Promise<GitCommitEntry[]> {
+  if (!isTauri()) return []
+  return tauriInvoke<GitCommitEntry[]>('git_file_history', { filePath, limit })
+}
+
+export async function gitShowCommit(filePath: string, commit: string): Promise<string> {
+  if (!isTauri()) throw new Error('Git history requires desktop app')
+  return tauriInvoke<string>('git_show_commit', { filePath, commit })
+}
