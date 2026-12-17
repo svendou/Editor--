@@ -129,7 +129,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '6.0.2'
+const APP_VERSION = '6.0.3'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -3340,17 +3340,6 @@ function App() {
               </button>
             </div>
           )}
-          <button
-            className={'menu-btn find-chip ' + (showFind ? 'open' : '')}
-            title={`${t.findReplace} (${mac ? '⌘F' : 'Ctrl+F'})`}
-            onClick={() => {
-              setShowFind((v) => !v)
-              setTimeout(() => findInputRef.current?.focus(), 0)
-            }}
-          >
-            <Search size={12} />
-            <span>{t.findReplace}</span>
-          </button>
         </div>
       </nav>}
 

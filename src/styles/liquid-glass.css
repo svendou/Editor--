@@ -3960,8 +3960,8 @@ input[type='number']::-webkit-outer-spin-button {
   width: 84px;
   height: 100%;
   flex-shrink: 0;
-  border-left: 1px solid var(--border-hairline);
-  background: rgba(0, 0, 0, 0.08);
+  border-left: none;
+  background: transparent;
   cursor: pointer;
   user-select: none;
   opacity: 0.85;
@@ -3969,7 +3969,7 @@ input[type='number']::-webkit-outer-spin-button {
 }
 
 .app:not(.dark) .editor-minimap {
-  background: rgba(15, 23, 42, 0.025);
+  background: transparent;
 }
 
 .editor-minimap:hover {
@@ -4891,4 +4891,105 @@ input[type='number']::-webkit-outer-spin-button {
   width: 120px;
   accent-color: var(--accent);
   cursor: pointer;
+}
+
+/* === v6.0.3 Full Liquid Glass Form & Theme Polish === */
+.app {
+  --border: var(--border-hairline);
+  --text: var(--text-main);
+  --editor-bg: var(--bg-editor);
+  --glass-bg: var(--bg-chrome);
+  --font-mono: var(--mono-font);
+  --glass-surface-subtle: rgba(255, 255, 255, 0.04);
+  --glass-surface-inset: rgba(8, 12, 20, 0.42);
+}
+.app:not(.dark) {
+  --glass-surface-subtle: rgba(15, 23, 42, 0.035);
+  --glass-surface-inset: rgba(15, 23, 42, 0.045);
+}
+
+input.modal-input,
+textarea.modal-input,
+select.modal-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border-hairline);
+  border-radius: 9px;
+  padding: 8px 11px;
+  background: var(--glass-surface-inset);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
+}
+.app:not(.dark) input.modal-input,
+.app:not(.dark) textarea.modal-input,
+.app:not(.dark) select.modal-input {
+  background: rgba(255, 255, 255, 0.82);
+}
+input.modal-input::placeholder,
+textarea.modal-input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+input.modal-input:focus,
+textarea.modal-input:focus,
+select.modal-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2.5px rgba(56, 189, 248, 0.22);
+}
+textarea.modal-input {
+  resize: vertical;
+  min-height: 76px;
+}
+
+.health-diag,
+.col-preview-box,
+.log-preview-list,
+.dt-tree-body {
+  background: var(--glass-surface-inset);
+  border-color: var(--border-hairline);
+}
+.clip-item,
+.health-card {
+  background: var(--glass-surface-subtle);
+  border-color: var(--border-hairline);
+}
+.modal-card .modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.modal-card input[type="range"],
+.chunk-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border-specular);
+  outline: none;
+  cursor: pointer;
+}
+.modal-card input[type="range"]::-webkit-slider-thumb,
+.chunk-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--bg-editor);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.modal-card input[type="color"] {
+  border-radius: 7px;
+  overflow: hidden;
+  cursor: pointer;
+  border: 1px solid var(--border-specular) !important;
+  background: transparent !important;
 }

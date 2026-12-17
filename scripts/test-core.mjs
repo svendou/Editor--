@@ -526,3 +526,11 @@ test('cryptoVault: encrypts and decrypts text round-trip with AES-256-GCM', asyn
   assert.equal(dec, secret)
   await assert.rejects(() => cryptoVault.decryptTextAesGcm(enc, 'wrong-pass'))
 })
+
+test('css integrity: liquid-glass.css defines modal-input and core theme aliases', () => {
+  const css = readFileSync(resolve('src/styles/liquid-glass.css'), 'utf8')
+  assert.match(css, /textarea\.modal-input/)
+  assert.match(css, /--border:\s*var\(--border-hairline\)/)
+  assert.match(css, /--text:\s*var\(--text-main\)/)
+  assert.match(css, /--editor-bg:\s*var\(--bg-editor\)/)
+})

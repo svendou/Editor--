@@ -44,6 +44,10 @@ export const BaseConverterModal = React.memo(function BaseConverterModal({
 
   useEffect(() => {
     if (!open || tab !== 'hash') return
+    if (!hashInput) {
+      setHashes(null)
+      return
+    }
     let cancelled = false
     void Promise.all([
       digestHex('SHA-256', hashInput),
@@ -149,7 +153,11 @@ export const BaseConverterModal = React.memo(function BaseConverterModal({
               onChange={(e) => setHashInput(e.target.value)}
               placeholder={zh ? '输入任意文本计算 SHA-256 / SHA-384 / SHA-512…' : 'Enter text to hash…'}
             />
-            {hashes && (
+            {!hashInput ? (
+              <div className="clip-empty">
+                {zh ? '输入任意文本后实时计算 SHA-256 / SHA-384 / SHA-512 与 UTF-8 Hex' : 'Type text above to compute SHA hashes & UTF-8 Hex'}
+              </div>
+            ) : hashes && (
               <div className="health-diag" style={{ gap: 8 }}>
                 {[
                   ['SHA-256', hashes.sha256],
