@@ -129,7 +129,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '6.0.6'
+const APP_VERSION = '6.0.7'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -4324,6 +4324,10 @@ function App() {
             onNotify={notify}
             onExportHtml={() => void handleExportHtml()}
             onToggleTaskCheckbox={(idx) => updateCurrent({ content: toggleMarkdownCheckboxAt(current.content, idx), dirty: true })}
+            findQuery={showFind ? findText : ''}
+            findCase={matchCase}
+            findMatchIdx={matchIdx}
+            findJumpKey={selectionRange ? `${selectionRange.from}-${selectionRange.to}-${matchIdx}` : String(matchIdx)}
           />
         )}
         {splitTab && !showPreviewPane && (

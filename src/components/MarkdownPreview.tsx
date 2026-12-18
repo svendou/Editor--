@@ -15,6 +15,10 @@ interface MarkdownPreviewProps {
   onNotify: (msg: string) => void
   onExportHtml: () => void
   onToggleTaskCheckbox?: (index: number) => void
+  findQuery?: string
+  findCase?: boolean
+  findMatchIdx?: number
+  findJumpKey?: string
 }
 
 export const MarkdownPreview = React.memo(function MarkdownPreview({
@@ -29,6 +33,10 @@ export const MarkdownPreview = React.memo(function MarkdownPreview({
   onNotify,
   onExportHtml,
   onToggleTaskCheckbox,
+  findQuery = '',
+  findCase = false,
+  findMatchIdx = 0,
+  findJumpKey = '',
 }: MarkdownPreviewProps) {
   const [showToc, setShowToc] = useState(false)
   const imgCacheRef = useRef<Map<string, string>>(new Map())
@@ -67,6 +75,67 @@ export const MarkdownPreview = React.memo(function MarkdownPreview({
       cancelled = true
     }
   }, [filePath, previewHtml, previewRef])
+
+  // Highlight & scroll to Ctrl+F matches inside Markdown preview pane
+  useEffect(() => {
+    const container = previewRef.current
+    if (!container) return
+    const article = container.querySelector('.md-doc')
+    if (!article) return
+
+    // Unwrap any existing search highlight marks
+    const existing = Array.from(article.querySelectorAll('mark.md-find-hl'))
+    for (const mk of existing) {
+      const parent = mk.parentNode
+      if (parent) {
+        parent.replaceChild(document.createTextNode(mk.textContent || ''), mk)
+        parent.normalize()
+      }
+    }
+
+    const q = findQuery.trim()
+    if (!q) return
+
+    const needle = findCase ? q : q.toLowerCase()
+    const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT)
+    const textNodes: Text[] = []
+    let node: Node | null
+    while ((node = walker.nextNode())) {
+      const val = node.nodeValue || ''
+      const hay = findCase ? val : val.toLowerCase()
+      if (hay.includes(needle)) textNodes.push(node as Text)
+    }
+
+    const marks: HTMLElement[] = []
+    for (const tn of textNodes) {
+      const val = tn.nodeValue || ''
+      const hay = findCase ? val : val.toLowerCase()
+      const frag = document.createDocumentFragment()
+      let pos = 0
+      while (pos < val.length) {
+        const hit = hay.indexOf(needle, pos)
+        if (hit === -1) {
+          frag.appendChild(document.createTextNode(val.slice(pos)))
+          break
+        }
+        if (hit > pos) frag.appendChild(document.createTextNode(val.slice(pos, hit)))
+        const mk = document.createElement('mark')
+        mk.className = 'md-find-hl'
+        mk.textContent = val.slice(hit, hit + q.length)
+        frag.appendChild(mk)
+        marks.push(mk)
+        pos = hit + q.length
+      }
+      tn.parentNode?.replaceChild(frag, tn)
+    }
+
+    if (marks.length > 0) {
+      const safeIdx = ((findMatchIdx % marks.length) + marks.length) % marks.length
+      const activeMark = marks[safeIdx]
+      activeMark.classList.add('active')
+      activeMark.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  }, [previewHtml, findQuery, findCase, findMatchIdx, findJumpKey, previewRef])
 
   const scrollToHeading = (headingIndex: number) => {
     const container = previewRef.current

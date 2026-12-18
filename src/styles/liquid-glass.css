@@ -5012,3 +5012,16 @@ textarea.modal-input {
 .app:not(.dark) .md-code-block .hl-fn { color: #1d4ed8; }
 .app:not(.dark) .md-code-block .hl-sel { color: #be185d; }
 .app:not(.dark) .md-code-block .hl-tag { color: #b91c1c; }
+
+/* === v6.0.7 Markdown Preview Find Highlight === */
+.md-doc mark.md-find-hl {
+  background: rgba(251, 191, 36, 0.32);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.md-doc mark.md-find-hl.active {
+  background: rgba(56, 189, 248, 0.45);
+  outline: 1.5px solid var(--accent);
+  color: inherit;
+}
