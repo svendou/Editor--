@@ -534,3 +534,12 @@ test('css integrity: liquid-glass.css defines modal-input and core theme aliases
   assert.match(css, /--text:\s*var\(--text-main\)/)
   assert.match(css, /--editor-bg:\s*var\(--bg-editor\)/)
 })
+
+test('renderMarkdown: renders indented fenced code blocks inside lists and ~~~ fences', () => {
+  const md = '- 修复建议:\n\n  ```css\n  .box {\n    color: red;\n  }\n  ```\n\n~~~c++\nint x = 1;\n~~~'
+  const html = renderMarkdown.renderMarkdown(md)
+  assert.match(html, /class="md-code-block"/)
+  assert.match(html, /class="lang-css"/)
+  assert.match(html, /\.box \{\n  color: red;\n\}/)
+  assert.match(html, /class="lang-c\+\+"/)
+})

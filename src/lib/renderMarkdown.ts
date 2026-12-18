@@ -91,7 +91,7 @@ function renderListBlock(lines: string[], startIndex: number): { html: string; n
     const task = !parsed.ordered ? parsed.text.match(/^\[([ xX])\]\s+(.*)$/) : null
     if (task) {
       const checked = task[1].toLowerCase() === 'x' ? 'checked' : ''
-      items.push(`<li class="task"><input type="checkbox" disabled ${checked} /> ${renderInline(task[2])}</li>`)
+      items.push(`<li class="task"><input type="checkbox" ${checked} /> ${renderInline(task[2])}</li>`)
     } else {
       items.push(`<li>${renderInline(parsed.text)}</li>`)
     }
@@ -121,15 +121,26 @@ export function renderMarkdown(md: string): string {
   while (i < lines.length) {
     const line = lines[i]
 
-    // Fenced code block
-    const fence = line.match(/^```([\w-]*)\s*$/)
+    // Fenced code block (supports leading indent inside lists, ``` / ~~~, 3+ fence chars, c++/c#/info strings)
+    const fence = line.match(/^(\s*)(`{3,}|~{3,})([^\n]*)$/)
     if (fence) {
-      const lang = escapeHtml(fence[1] || '')
+      const baseIndent = fence[1].replace(/\t/g, '  ').length
+      const fenceChar = fence[2][0]
+      const fenceLen = fence[2].length
+      const rawLang = (fence[3] || '').trim().split(/\s+/)[0] || ''
+      const lang = escapeHtml(rawLang)
       const label = lang || 'text'
+      const closeRe = new RegExp(`^\\s*${fenceChar === '`' ? '`' : '~'}{${fenceLen},}\\s*$`)
       const buf: string[] = []
       i += 1
-      while (i < lines.length && !/^```\s*$/.test(lines[i])) {
-        buf.push(escapeHtml(lines[i]))
+      while (i < lines.length && !closeRe.test(lines[i])) {
+        let codeLine = lines[i]
+        if (baseIndent > 0) {
+          let strip = 0
+          while (strip < baseIndent && strip < codeLine.length && codeLine[strip] === ' ') strip += 1
+          codeLine = codeLine.slice(strip)
+        }
+        buf.push(escapeHtml(codeLine))
         i += 1
       }
       i += 1
@@ -222,7 +233,7 @@ export function renderMarkdown(md: string): string {
     while (
       i < lines.length &&
       lines[i].trim() !== '' &&
-      !/^(#{1,6}\s|```|\s*>\s?|\s*(?:---|\*\*\*|___)\s*$)/.test(lines[i]) &&
+      !/^(#{1,6}\s|\s*(?:`{3,}|~{3,})|\s*>\s?|\s*(?:---|\*\*\*|___)\s*$)/.test(lines[i]) &&
       !parseListLine(lines[i])
     ) {
       pLines.push(renderInline(lines[i]))
