@@ -4993,3 +4993,22 @@ textarea.modal-input {
   border: 1px solid var(--border-specular) !important;
   background: transparent !important;
 }
+
+/* === v6.0.6 Markdown Code Block Syntax Highlighting === */
+.md-code-block .hl-kw { color: #c084fc; font-weight: 500; }
+.md-code-block .hl-str { color: #86efac; }
+.md-code-block .hl-num { color: #fbbf24; }
+.md-code-block .hl-com { color: #64748b; font-style: italic; }
+.md-code-block .hl-prop { color: #7dd3fc; }
+.md-code-block .hl-fn { color: #60a5fa; }
+.md-code-block .hl-sel { color: #f472b6; }
+.md-code-block .hl-tag { color: #f87171; }
+
+.app:not(.dark) .md-code-block .hl-kw { color: #7c3aed; }
+.app:not(.dark) .md-code-block .hl-str { color: #15803d; }
+.app:not(.dark) .md-code-block .hl-num { color: #b45309; }
+.app:not(.dark) .md-code-block .hl-com { color: #64748b; font-style: italic; }
+.app:not(.dark) .md-code-block .hl-prop { color: #0369a1; }
+.app:not(.dark) .md-code-block .hl-fn { color: #1d4ed8; }
+.app:not(.dark) .md-code-block .hl-sel { color: #be185d; }
+.app:not(.dark) .md-code-block .hl-tag { color: #b91c1c; }

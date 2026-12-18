@@ -7,6 +7,107 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;')
 }
 
+
+const KW_SET = new Set([
+  'abstract','as','async','await','bool','break','case','catch','char','class','const','continue',
+  'crate','def','default','delete','do','elif','else','enum','except','export','extends','extern',
+  'false','finally','fn','for','from','func','function','go','if','impl','import','in','int',
+  'interface','is','lambda','let','loop','match','mod','mut','new','nil','None','not','null',
+  'number','or','package','pass','private','protected','pub','public','raise','readonly','ref',
+  'return','self','Self','static','str','string','struct','super','switch','this','throw','trait',
+  'true','True','False','try','type','typeof','undefined','use','var','void','where','while',
+  'with','yield','SELECT','FROM','WHERE','INSERT','INTO','VALUES','UPDATE','SET','DELETE','JOIN',
+  'LEFT','RIGHT','INNER','ON','GROUP','ORDER','BY','LIMIT','AS','AND','OR','NOT','NULL','CREATE',
+  'TABLE','INDEX','DROP','ALTER','ECHO','echo','fi','then','elif','done','esac','local','export'
+])
+
+function highlightCodeBlock(code: string, rawLang: string): string {
+  const lang = rawLang.toLowerCase()
+  if (!lang || lang === 'text' || lang === 'txt' || lang === 'plain') {
+    return escapeHtml(code)
+  }
+
+  // CSS / SCSS / Less
+  if (lang === 'css' || lang === 'scss' || lang === 'less') {
+    const re = /(\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|((?:--|[a-zA-Z-])+)(?=\s*:)|(\b\d+(?:\.\d+)?(?:px|rem|em|vh|vw|%|ms|s|deg|fr)?\b|#[0-9a-fA-F]{3,8}\b)|(\b[a-zA-Z_-]+(?=\())|([.#][a-zA-Z_-][a-zA-Z0-9_-]*|:[a-zA-Z-]+|\[[^\]]+\])|(@[a-zA-Z-]+)/g
+    let out = ''
+    let last = 0
+    for (const m of code.matchAll(re)) {
+      const idx = m.index ?? 0
+      if (idx > last) out += escapeHtml(code.slice(last, idx))
+      const tok = escapeHtml(m[0])
+      if (m[1]) out += `<span class="hl-com">${tok}</span>`
+      else if (m[2]) out += `<span class="hl-str">${tok}</span>`
+      else if (m[3]) out += `<span class="hl-prop">${tok}</span>`
+      else if (m[4]) out += `<span class="hl-num">${tok}</span>`
+      else if (m[5]) out += `<span class="hl-fn">${tok}</span>`
+      else if (m[6]) out += `<span class="hl-sel">${tok}</span>`
+      else if (m[7]) out += `<span class="hl-kw">${tok}</span>`
+      else out += tok
+      last = idx + m[0].length
+    }
+    return out + escapeHtml(code.slice(last))
+  }
+
+  // HTML / XML / SVG
+  if (lang === 'html' || lang === 'xml' || lang === 'svg') {
+    const re = /(<!--[\s\S]*?-->)|(<\/?[a-zA-Z][a-zA-Z0-9:-]*)|(\s+[a-zA-Z_:][a-zA-Z0-9_.:-]*)(?==)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\/?>)/g
+    let out = ''
+    let last = 0
+    for (const m of code.matchAll(re)) {
+      const idx = m.index ?? 0
+      if (idx > last) out += escapeHtml(code.slice(last, idx))
+      const tok = escapeHtml(m[0])
+      if (m[1]) out += `<span class="hl-com">${tok}</span>`
+      else if (m[2] || m[5]) out += `<span class="hl-tag">${tok}</span>`
+      else if (m[3]) out += `<span class="hl-prop">${tok}</span>`
+      else if (m[4]) out += `<span class="hl-str">${tok}</span>`
+      else out += tok
+      last = idx + m[0].length
+    }
+    return out + escapeHtml(code.slice(last))
+  }
+
+  // JSON / YAML
+  if (lang === 'json' || lang === 'jsonc' || lang === 'yaml' || lang === 'yml') {
+    const re = /(\/\/[^\n]*|#[^\n]*)|("(?:\\.|[^"\\])*")(?=\s*:)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|^([ \t]*[a-zA-Z0-9_.-]+)(?=\s*:)|(\b(?:true|false|null)\b)|(\b-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)/gm
+    let out = ''
+    let last = 0
+    for (const m of code.matchAll(re)) {
+      const idx = m.index ?? 0
+      if (idx > last) out += escapeHtml(code.slice(last, idx))
+      const tok = escapeHtml(m[0])
+      if (m[1]) out += `<span class="hl-com">${tok}</span>`
+      else if (m[2] || m[4]) out += `<span class="hl-prop">${tok}</span>`
+      else if (m[3]) out += `<span class="hl-str">${tok}</span>`
+      else if (m[5]) out += `<span class="hl-kw">${tok}</span>`
+      else if (m[6]) out += `<span class="hl-num">${tok}</span>`
+      else out += tok
+      last = idx + m[0].length
+    }
+    return out + escapeHtml(code.slice(last))
+  }
+
+  // General programming languages (JS/TS/Python/Rust/Go/Java/C/C++/SQL/Shell)
+  const re = /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*|--[^\n]*)|(`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*)(?=\s*\()|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g
+  let out = ''
+  let last = 0
+  for (const m of code.matchAll(re)) {
+    const idx = m.index ?? 0
+    if (idx > last) out += escapeHtml(code.slice(last, idx))
+    const raw = m[0]
+    const tok = escapeHtml(raw)
+    if (m[1]) out += `<span class="hl-com">${tok}</span>`
+    else if (m[2]) out += `<span class="hl-str">${tok}</span>`
+    else if (m[3]) out += `<span class="hl-num">${tok}</span>`
+    else if (m[4]) out += KW_SET.has(raw) ? `<span class="hl-kw">${tok}</span>` : `<span class="hl-fn">${tok}</span>`
+    else if (m[5]) out += KW_SET.has(raw) ? `<span class="hl-kw">${tok}</span>` : tok
+    else out += tok
+    last = idx + raw.length
+  }
+  return out + escapeHtml(code.slice(last))
+}
+
 function renderInline(raw: string): string {
   let s = escapeHtml(raw)
   const codes: string[] = []
@@ -140,12 +241,13 @@ export function renderMarkdown(md: string): string {
           while (strip < baseIndent && strip < codeLine.length && codeLine[strip] === ' ') strip += 1
           codeLine = codeLine.slice(strip)
         }
-        buf.push(escapeHtml(codeLine))
+        buf.push(codeLine)
         i += 1
       }
       i += 1
+      const highlighted = highlightCodeBlock(buf.join('\n'), rawLang)
       out.push(
-        `<div class="md-code-block"><div class="md-code-head"><span>${label}</span><button type="button" class="md-copy-btn" data-copy-code="1">Copy</button></div><pre><code class="lang-${lang}">${buf.join('\n')}</code></pre></div>`
+        `<div class="md-code-block"><div class="md-code-head"><span>${label}</span><button type="button" class="md-copy-btn" data-copy-code="1">Copy</button></div><pre><code class="lang-${lang}">${highlighted}</code></pre></div>`
       )
       continue
     }
