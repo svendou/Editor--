@@ -129,7 +129,7 @@ import {
 import logoUrl from './assets/logo.png'
 import './styles/liquid-glass.css'
 
-const APP_VERSION = '6.0.4'
+const APP_VERSION = '6.0.5'
 const SESSION_KEY = 'notepad-session-v3'
 const LOCALE_KEY = 'notepad-locale'
 const FONT_KEY = 'editormm-font-size'
@@ -146,7 +146,12 @@ function App() {
       const saved = localStorage.getItem(SESSION_KEY)
       if (saved) {
         const parsed = JSON.parse(saved) as Tab[]
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const cleaned = parsed
+            .filter((tb) => Boolean(tb.path) || (typeof tb.content === 'string' && tb.content.trim().length > 0))
+            .map((tb) => (!tb.path && !tb.content ? { ...tb, dirty: false } : tb))
+          if (cleaned.length > 0) return cleaned
+        }
       }
     } catch {
       // Ignore invalid persisted session
@@ -766,7 +771,7 @@ function App() {
           mtime: opened.mtime,
           externalChanged: false,
         }
-        if (prev.length === 1 && !prev[0].path && !prev[0].dirty && prev[0].content === '') {
+        if (prev.length === 1 && !prev[0].path && prev[0].content.trim() === '') {
           setActive(id)
           return [newTab]
         }
@@ -1267,7 +1272,7 @@ function App() {
         const nextContent = hasSel
           ? current.content.slice(0, cursor.selFrom) + out + current.content.slice(cursor.selTo)
           : out
-        updateCurrent({ content: nextContent, dirty: true })
+        updateCurrent({ content: nextContent, dirty: Boolean(current.path) || nextContent.length > 0 })
         notify(t.devToolDone(labels[kind]))
       } catch {
         notify(t.devToolFail(labels[kind]))
