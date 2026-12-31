@@ -76,6 +76,24 @@ export const MarkdownPreview = React.memo(function MarkdownPreview({
     }
   }, [filePath, previewHtml, previewRef])
 
+  // Localize Mermaid toggle button labels on render
+  useEffect(() => {
+    const container = previewRef.current
+    if (!container) return
+    const btns = Array.from(container.querySelectorAll<HTMLButtonElement>('.md-mm-toggle'))
+    for (const b of btns) {
+      const card = b.closest('.md-mermaid-card')
+      const isCode = card?.getAttribute('data-view') === 'code'
+      b.textContent = isCode
+        ? locale === 'zh'
+          ? '图表'
+          : 'Diagram'
+        : locale === 'zh'
+          ? '源码'
+          : 'Code'
+    }
+  }, [previewHtml, locale, previewRef])
+
   // Highlight & scroll to Ctrl+F matches inside Markdown preview pane
   useEffect(() => {
     const container = previewRef.current
@@ -83,7 +101,7 @@ export const MarkdownPreview = React.memo(function MarkdownPreview({
     const article = container.querySelector('.md-doc')
     if (!article) return
 
-    // Unwrap any existing search highlight marks
+    // Unwrap any existing search highlight marks & SVG/Math hit classes
     const existing = Array.from(article.querySelectorAll('mark.md-find-hl'))
     for (const mk of existing) {
       const parent = mk.parentNode
@@ -92,6 +110,10 @@ export const MarkdownPreview = React.memo(function MarkdownPreview({
         parent.normalize()
       }
     }
+    const existingSpecial = Array.from(article.querySelectorAll('.md-find-special-hit'))
+    for (const el of existingSpecial) {
+      el.classList.remove('md-find-special-hit', 'active')
+    }
 
     const q = findQuery.trim()
     if (!q) return
@@ -99,14 +121,34 @@ export const MarkdownPreview = React.memo(function MarkdownPreview({
     const needle = findCase ? q : q.toLowerCase()
     const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT)
     const textNodes: Text[] = []
+    const specialTargets = new Set<Element>()
     let node: Node | null
     while ((node = walker.nextNode())) {
+      const parentEl = (node as Text).parentElement
+      if (!parentEl) continue
+      // Skip hidden Mermaid source when viewing diagram (and vice versa)
+      if (
+        parentEl.closest('.md-code-head') ||
+        parentEl.closest('.md-mermaid-card[data-view="diagram"] .md-mermaid-src') ||
+        parentEl.closest('.md-mermaid-card[data-view="code"] .md-mermaid-stage')
+      ) {
+        continue
+      }
       const val = node.nodeValue || ''
       const hay = findCase ? val : val.toLowerCase()
-      if (hay.includes(needle)) textNodes.push(node as Text)
+      if (!hay.includes(needle)) continue
+
+      // Do not inject HTML <mark> inside XML namespaces (<svg> or <math>)
+      const xmlHost = parentEl.closest('svg, math')
+      if (xmlHost) {
+        const hitTarget = parentEl.closest('.mm-node, .mm-edge-label, .mm-seq-note, .md-math-block, .md-math-inline') ?? xmlHost
+        specialTargets.add(hitTarget)
+        continue
+      }
+      textNodes.push(node as Text)
     }
 
-    const marks: HTMLElement[] = []
+    const marks: Element[] = []
     for (const tn of textNodes) {
       const val = tn.nodeValue || ''
       const hay = findCase ? val : val.toLowerCase()
@@ -127,6 +169,11 @@ export const MarkdownPreview = React.memo(function MarkdownPreview({
         pos = hit + q.length
       }
       tn.parentNode?.replaceChild(frag, tn)
+    }
+
+    for (const sp of specialTargets) {
+      sp.classList.add('md-find-special-hit')
+      marks.push(sp)
     }
 
     if (marks.length > 0) {
@@ -162,6 +209,54 @@ export const MarkdownPreview = React.memo(function MarkdownPreview({
           }
           return
         }
+
+        // Mermaid Diagram <-> Source toggle
+        const toggleBtn = target?.closest?.('.md-mm-toggle') as HTMLButtonElement | null
+        if (toggleBtn) {
+          const card = toggleBtn.closest('.md-mermaid-card') as HTMLElement | null
+          if (card) {
+            const nextView = card.getAttribute('data-view') === 'code' ? 'diagram' : 'code'
+            card.setAttribute('data-view', nextView)
+            toggleBtn.textContent =
+              nextView === 'code'
+                ? locale === 'zh'
+                  ? '图表'
+                  : 'Diagram'
+                : locale === 'zh'
+                  ? '源码'
+                  : 'Code'
+          }
+          return
+        }
+
+        // Mermaid Zoom controls (− / 100% / +)
+        const zoomBtn = target?.closest?.('.md-mm-zoom') as HTMLButtonElement | null
+        if (zoomBtn) {
+          const card = zoomBtn.closest('.md-mermaid-card') as HTMLElement | null
+          const svg = card?.querySelector('.md-mermaid-stage svg') as SVGSVGElement | null
+          if (card && svg) {
+            const cur = Number(card.getAttribute('data-zoom') || '100') || 100
+            const act = zoomBtn.getAttribute('data-mm-zoom')
+            const next =
+              act === 'in' ? Math.min(240, cur + 20) : act === 'out' ? Math.max(40, cur - 20) : 100
+            card.setAttribute('data-zoom', String(next))
+            const vb = svg.getAttribute('viewBox')?.trim().split(/\s+/)
+            const baseW = vb && vb.length === 4 ? Number(vb[2]) : 0
+            if (baseW > 0) {
+              if (next === 100) {
+                svg.style.width = '100%'
+                svg.style.maxWidth = `${baseW}px`
+              } else {
+                svg.style.width = `${Math.round((baseW * next) / 100)}px`
+                svg.style.maxWidth = 'none'
+              }
+            }
+            const labelEl = card.querySelector('.md-mm-zoom-label')
+            if (labelEl) labelEl.textContent = `${next}%`
+          }
+          return
+        }
+
         const btn = target?.closest?.('.md-copy-btn') as HTMLButtonElement | null
         if (!btn) return
         const code = btn.closest('.md-code-block')?.querySelector('pre code')?.textContent ?? ''

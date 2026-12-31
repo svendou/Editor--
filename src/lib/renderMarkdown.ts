@@ -1,3 +1,6 @@
+import { renderMathToMathML } from './renderMath'
+import { renderMermaidSvg } from './renderMermaid'
+
 function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
@@ -6,7 +9,6 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
 }
-
 
 const KW_SET = new Set([
   'abstract','as','async','await','bool','break','case','catch','char','class','const','continue',
@@ -21,10 +23,41 @@ const KW_SET = new Set([
   'TABLE','INDEX','DROP','ALTER','ECHO','echo','fi','then','elif','done','esac','local','export'
 ])
 
+const MERMAID_KW = new Set([
+  'flowchart','graph','sequenceDiagram','stateDiagram','stateDiagram-v2','classDiagram','erDiagram',
+  'mindmap','pie','gantt','journey','gitGraph','timeline','quadrantChart','xychart-beta',
+  'subgraph','end','direction','participant','actor','autonumber','Note','note','loop','alt','else',
+  'opt','par','and','critical','break','rect','activate','deactivate','state','classDef','class',
+  'style','linkStyle','click','title','showData','section','dateFormat','axisFormat',
+  'TD','TB','BT','LR','RL','as','over','left','right','of'
+])
+
 function highlightCodeBlock(code: string, rawLang: string): string {
   const lang = rawLang.toLowerCase()
   if (!lang || lang === 'text' || lang === 'txt' || lang === 'plain') {
     return escapeHtml(code)
+  }
+
+  // Mermaid DSL
+  if (lang === 'mermaid' || lang === 'mmd') {
+    const re = /(%%[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|[^|\n]*\|)|(<-\.+->|<==+>|<--+>|-\.+->|-\.+-|==+>|===+|--+[ox>]|---+|-->>|->>|->|--[x)]|-[x)]|~~~+)|(\b[A-Za-z_][A-Za-z0-9_-]*)(?=\s*(?:\[|\(|\{|:::))|(\b[A-Za-z_][A-Za-z0-9_-]*\b)/g
+    let out = ''
+    let last = 0
+    for (const m of code.matchAll(re)) {
+      const idx = m.index ?? 0
+      if (idx > last) out += escapeHtml(code.slice(last, idx))
+      const raw = m[0]
+      const tok = escapeHtml(raw)
+      if (m[1]) out += `<span class="hl-com">${tok}</span>`
+      else if (m[2]) out += `<span class="hl-str">${tok}</span>`
+      else if (m[3]) out += `<span class="hl-prop">${tok}</span>`
+      else if (m[4]) out += `<span class="hl-sel">${tok}</span>`
+      else if (m[5]) out += MERMAID_KW.has(raw) ? `<span class="hl-kw">${tok}</span>` : `<span class="hl-fn">${tok}</span>`
+      else if (m[6]) out += MERMAID_KW.has(raw) ? `<span class="hl-kw">${tok}</span>` : tok
+      else out += tok
+      last = idx + raw.length
+    }
+    return out + escapeHtml(code.slice(last))
   }
 
   // CSS / SCSS / Less
@@ -88,8 +121,21 @@ function highlightCodeBlock(code: string, rawLang: string): string {
     return out + escapeHtml(code.slice(last))
   }
 
-  // General programming languages (JS/TS/Python/Rust/Go/Java/C/C++/SQL/Shell)
-  const re = /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*|--[^\n]*)|(`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*)(?=\s*\()|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g
+  // SQL / Lua / Haskell (languages where '--' is a single-line comment)
+  const useDashComment =
+    lang === 'sql' ||
+    lang === 'pgsql' ||
+    lang === 'postgres' ||
+    lang === 'mysql' ||
+    lang === 'sqlite' ||
+    lang === 'lua' ||
+    lang === 'haskell' ||
+    lang === 'hs'
+
+  const re = useDashComment
+    ? /(\/\*[\s\S]*?\*\/|--[^\n]*|#[^\n]*)|(`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*)(?=\s*\()|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g
+    : /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*)|(`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*)(?=\s*\()|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g
+
   let out = ''
   let last = 0
   for (const m of code.matchAll(re)) {
@@ -109,12 +155,43 @@ function highlightCodeBlock(code: string, rawLang: string): string {
 }
 
 function renderInline(raw: string): string {
-  let s = escapeHtml(raw)
+  // 1. Extract inline code spans from raw text BEFORE math & HTML escaping
   const codes: string[] = []
-  s = s.replace(/`([^`]+)`/g, (_m, code: string) => {
-    const idx = codes.push(`<code>${code}</code>`) - 1
+  let s = raw.replace(/`([^`]+)`/g, (_m, code: string) => {
+    const idx = codes.push(`<code>${escapeHtml(code)}</code>`) - 1
     return `\u0000CODE${idx}\u0000`
   })
+
+  // 2. Protect escaped \$ so it renders as literal '$' rather than opening math
+  s = s.replace(/\\\$/g, '\u0000DOLLAR\u0000')
+
+  // 3. Extract display math $$...$$ and \[...\] embedded inline
+  const maths: string[] = []
+  s = s.replace(/\$\$([^$]+?)\$\$/g, (_m, tex: string) => {
+    const mml = renderMathToMathML(tex, true)
+    const idx = maths.push(`<span class="md-math-display">${mml}</span>`) - 1
+    return `\u0000MATH${idx}\u0000`
+  })
+  s = s.replace(/\\\[([\s\S]+?)\\\]/g, (_m, tex: string) => {
+    const mml = renderMathToMathML(tex, true)
+    const idx = maths.push(`<span class="md-math-display">${mml}</span>`) - 1
+    return `\u0000MATH${idx}\u0000`
+  })
+
+  // 4. Extract inline math \(...\) and $...$ (ignoring currency like $100)
+  s = s.replace(/\\\(([\s\S]+?)\\\)/g, (_m, tex: string) => {
+    const mml = renderMathToMathML(tex, false)
+    const idx = maths.push(`<span class="md-math-inline">${mml}</span>`) - 1
+    return `\u0000MATH${idx}\u0000`
+  })
+  s = s.replace(/(^|[^\\$0-9A-Za-z])\$([^\s$](?:[^$\n]*[^\s$])?)\$(?![0-9])/g, (_m, pre: string, tex: string) => {
+    const mml = renderMathToMathML(tex, false)
+    const idx = maths.push(`<span class="md-math-inline">${mml}</span>`) - 1
+    return `${pre}\u0000MATH${idx}\u0000`
+  })
+
+  // 5. Escape HTML on remaining prose and apply Markdown inline formatting
+  s = escapeHtml(s)
   // Images: remote URLs or local relative paths (hydrated via Tauri readImageDataUrl)
   s = s.replace(
     /!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g,
@@ -134,8 +211,175 @@ function renderInline(raw: string): string {
   s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>')
   s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>')
   s = s.replace(/==([^=]+)==/g, '<mark>$1</mark>')
+
+  // 6. Restore placeholders
+  s = s.replace(/\u0000DOLLAR\u0000/g, '$')
+  s = s.replace(/\u0000MATH(\d+)\u0000/g, (_m, i: string) => maths[Number(i)] ?? '')
   s = s.replace(/\u0000CODE(\d+)\u0000/g, (_m, i: string) => codes[Number(i)] ?? '')
   return s
+}
+
+function renderCodeOrDiagramBlock(rawCode: string, rawLang: string): string {
+  const langLower = rawLang.toLowerCase()
+  const lang = escapeHtml(rawLang)
+  const label = lang || 'text'
+
+  // Mermaid visual SVG card with Code/Diagram toggle & zoom controls
+  if (langLower === 'mermaid' || langLower === 'mmd') {
+    const rendered = renderMermaidSvg(rawCode)
+    const highlighted = highlightCodeBlock(rawCode, rawLang)
+    if (rendered) {
+      return (
+        `<div class="md-code-block md-mermaid-card" data-view="diagram" data-zoom="100">` +
+        `<div class="md-code-head">` +
+        `<span class="md-mermaid-badge">mermaid · ${rendered.kind}</span>` +
+        `<div class="md-mermaid-actions">` +
+        `<button type="button" class="md-copy-btn md-mm-zoom" data-mm-zoom="out" title="Zoom Out">−</button>` +
+        `<button type="button" class="md-copy-btn md-mm-zoom md-mm-zoom-label" data-mm-zoom="reset" title="Reset Zoom">100%</button>` +
+        `<button type="button" class="md-copy-btn md-mm-zoom" data-mm-zoom="in" title="Zoom In">+</button>` +
+        `<button type="button" class="md-copy-btn md-mm-toggle" data-mm-toggle="1">Code</button>` +
+        `<button type="button" class="md-copy-btn" data-copy-code="1">Copy</button>` +
+        `</div>` +
+        `</div>` +
+        `<div class="md-mermaid-stage">${rendered.svg}</div>` +
+        `<pre class="md-mermaid-src"><code class="lang-${lang}">${highlighted}</code></pre>` +
+        `</div>`
+      )
+    }
+    return `<div class="md-code-block"><div class="md-code-head"><span>${label}</span><button type="button" class="md-copy-btn" data-copy-code="1">Copy</button></div><pre><code class="lang-${lang}">${highlighted}</code></pre></div>`
+  }
+
+  // Fenced ```math / ```latex equation blocks
+  if (
+    (langLower === 'math' || langLower === 'latex' || langLower === 'tex' || langLower === 'katex') &&
+    !/\\documentclass|\\begin\{document\}/.test(rawCode)
+  ) {
+    const mml = renderMathToMathML(rawCode, true)
+    if (mml) {
+      return `<div class="md-math-block">${mml}</div>`
+    }
+  }
+
+  const highlighted = highlightCodeBlock(rawCode, rawLang)
+  return `<div class="md-code-block"><div class="md-code-head"><span>${label}</span><button type="button" class="md-copy-btn" data-copy-code="1">Copy</button></div><pre><code class="lang-${lang}">${highlighted}</code></pre></div>`
+}
+
+function tryConsumeFencedBlock(lines: string[], startIndex: number): { html: string; nextIndex: number } | null {
+  const fence = lines[startIndex].match(/^(\s*)(`{3,}|~{3,})([^\n]*)$/)
+  if (!fence) return null
+  const baseIndent = fence[1].replace(/\t/g, '  ').length
+  const fenceChar = fence[2][0]
+  const fenceLen = fence[2].length
+  const rawLang = (fence[3] || '').trim().split(/\s+/)[0] || ''
+  const closeRe = new RegExp(`^\\s*${fenceChar === '`' ? '`' : '~'}{${fenceLen},}\\s*$`)
+  const buf: string[] = []
+  let i = startIndex + 1
+  while (i < lines.length && !closeRe.test(lines[i])) {
+    const expanded = lines[i].replace(/^\t+/, (t) => '  '.repeat(t.length))
+    let codeLine = expanded
+    if (baseIndent > 0) {
+      let strip = 0
+      while (strip < baseIndent && strip < codeLine.length && codeLine[strip] === ' ') strip += 1
+      codeLine = codeLine.slice(strip)
+    }
+    buf.push(codeLine)
+    i += 1
+  }
+  if (i < lines.length) i += 1
+  return {
+    html: renderCodeOrDiagramBlock(buf.join('\n'), rawLang),
+    nextIndex: i,
+  }
+}
+
+function tryConsumeMathBlock(lines: string[], startIndex: number): { html: string; nextIndex: number } | null {
+  const trimmed = lines[startIndex].trim()
+
+  // 1. Single-line $$ ... $$
+  if (trimmed.startsWith('$$') && trimmed.length > 4 && trimmed.endsWith('$$')) {
+    const expr = trimmed.slice(2, -2).trim()
+    if (expr) {
+      return {
+        html: `<div class="md-math-block">${renderMathToMathML(expr, true)}</div>`,
+        nextIndex: startIndex + 1,
+      }
+    }
+  }
+
+  // 2. Multi-line $$ ... $$ (either opening "$$" alone or "$$expr..." continuing onto subsequent lines)
+  if (trimmed.startsWith('$$')) {
+    const firstRest = trimmed.slice(2)
+    const buf: string[] = []
+    if (firstRest.trim()) buf.push(firstRest)
+    let i = startIndex + 1
+    let closed = false
+    while (i < lines.length) {
+      const cur = lines[i].trim()
+      if (cur === '$$') {
+        i += 1
+        closed = true
+        break
+      }
+      if (cur.endsWith('$$')) {
+        const beforeClose = cur.slice(0, -2).trim()
+        if (beforeClose) buf.push(beforeClose)
+        i += 1
+        closed = true
+        break
+      }
+      buf.push(lines[i])
+      i += 1
+    }
+    if (closed && buf.join('\n').trim()) {
+      return {
+        html: `<div class="md-math-block">${renderMathToMathML(buf.join('\n'), true)}</div>`,
+        nextIndex: i,
+      }
+    }
+  }
+
+  // 3. Single-line or multi-line \[ ... \]
+  if (trimmed.startsWith('\\[')) {
+    if (trimmed.length > 4 && trimmed.endsWith('\\]')) {
+      const expr = trimmed.slice(2, -2).trim()
+      if (expr) {
+        return {
+          html: `<div class="md-math-block">${renderMathToMathML(expr, true)}</div>`,
+          nextIndex: startIndex + 1,
+        }
+      }
+    }
+    const firstRest = trimmed.slice(2)
+    const buf: string[] = []
+    if (firstRest.trim()) buf.push(firstRest)
+    let i = startIndex + 1
+    let closed = false
+    while (i < lines.length) {
+      const cur = lines[i].trim()
+      if (cur === '\\]') {
+        i += 1
+        closed = true
+        break
+      }
+      if (cur.endsWith('\\]')) {
+        const beforeClose = cur.slice(0, -2).trim()
+        if (beforeClose) buf.push(beforeClose)
+        i += 1
+        closed = true
+        break
+      }
+      buf.push(lines[i])
+      i += 1
+    }
+    if (closed && buf.join('\n').trim()) {
+      return {
+        html: `<div class="md-math-block">${renderMathToMathML(buf.join('\n'), true)}</div>`,
+        nextIndex: i,
+      }
+    }
+  }
+
+  return null
 }
 
 function splitTableRow(line: string): string[] {
@@ -150,25 +394,65 @@ function splitTableRow(line: string): string[] {
 interface ListMatch {
   indent: number
   ordered: boolean
+  orderNum: number
   text: string
+}
+
+function getLineIndent(line: string): number {
+  const m = line.match(/^(\s*)/)
+  return m ? m[1].replace(/\t/g, '  ').length : 0
 }
 
 function parseListLine(line: string): ListMatch | null {
   const ul = line.match(/^(\s*)[-*+]\s+(.*)$/)
   if (ul) {
-    return { indent: ul[1].replace(/\t/g, '  ').length, ordered: false, text: ul[2] }
+    return { indent: ul[1].replace(/\t/g, '  ').length, ordered: false, orderNum: 1, text: ul[2] }
   }
-  const ol = line.match(/^(\s*)\d+\.\s+(.*)$/)
+  const ol = line.match(/^(\s*)(\d+)\.\s+(.*)$/)
   if (ol) {
-    return { indent: ol[1].replace(/\t/g, '  ').length, ordered: true, text: ol[2] }
+    return {
+      indent: ol[1].replace(/\t/g, '  ').length,
+      ordered: true,
+      orderNum: Number(ol[2]) || 1,
+      text: ol[3],
+    }
   }
   return null
+}
+
+function hasFollowingSiblingItem(lines: string[], fromIndex: number, baseIndent: number, ordered: boolean): boolean {
+  let k = fromIndex
+  while (k < lines.length) {
+    const ln = lines[k]
+    if (!ln.trim()) {
+      k += 1
+      continue
+    }
+    const ind = getLineIndent(ln)
+    if (ind < baseIndent) return false
+    const pl = parseListLine(ln)
+    if (pl && pl.indent === baseIndent) {
+      return pl.ordered === ordered
+    }
+    k += 1
+  }
+  return false
+}
+
+function appendToLastLi(items: string[], extraHtml: string): void {
+  if (items.length === 0) {
+    items.push(`<li>${extraHtml}</li>`)
+    return
+  }
+  items[items.length - 1] = items[items.length - 1].replace(/<\/li>$/, `${extraHtml}</li>`)
 }
 
 function renderListBlock(lines: string[], startIndex: number): { html: string; nextIndex: number } {
   const first = parseListLine(lines[startIndex])!
   const baseIndent = first.indent
-  const tag = first.ordered ? 'ol' : 'ul'
+  const openTag =
+    first.ordered && first.orderNum !== 1 ? `<ol start="${first.orderNum}">` : first.ordered ? '<ol>' : '<ul>'
+  const closeTag = first.ordered ? '</ol>' : '</ul>'
   const items: string[] = []
   let i = startIndex
 
@@ -177,13 +461,8 @@ function renderListBlock(lines: string[], startIndex: number): { html: string; n
     if (!parsed) break
     if (parsed.indent < baseIndent) break
     if (parsed.indent > baseIndent) {
-      // Attach nested list to previous <li>
       const nested = renderListBlock(lines, i)
-      if (items.length > 0) {
-        items[items.length - 1] = items[items.length - 1].replace(/<\/li>$/, `${nested.html}</li>`)
-      } else {
-        items.push(`<li>${nested.html}</li>`)
-      }
+      appendToLastLi(items, nested.html)
       i = nested.nextIndex
       continue
     }
@@ -198,20 +477,84 @@ function renderListBlock(lines: string[], startIndex: number): { html: string; n
     }
     i += 1
 
-    // Absorb continuation lines or immediately nested sublists
+    // Absorb nested sublists, indented math/code blocks, and continuation paragraphs
     while (i < lines.length) {
-      const nextParsed = parseListLine(lines[i])
-      if (nextParsed && nextParsed.indent > baseIndent) {
-        const nested = renderListBlock(lines, i)
-        items[items.length - 1] = items[items.length - 1].replace(/<\/li>$/, `${nested.html}</li>`)
-        i = nested.nextIndex
+      const rawNext = lines[i]
+      if (!rawNext.trim()) {
+        let peek = i + 1
+        while (peek < lines.length && !lines[peek].trim()) peek += 1
+        if (peek >= lines.length) break
+        const peekIndent = getLineIndent(lines[peek])
+        const peekList = parseListLine(lines[peek])
+        if (
+          peekIndent > baseIndent ||
+          (peekList && peekList.indent === baseIndent && peekList.ordered === first.ordered) ||
+          (baseIndent > 0 && peekIndent === baseIndent && hasFollowingSiblingItem(lines, peek, baseIndent, first.ordered))
+        ) {
+          i = peek
+          continue
+        }
+        break
+      }
+
+      const nextParsed = parseListLine(rawNext)
+      if (nextParsed) {
+        if (nextParsed.indent > baseIndent) {
+          const nested = renderListBlock(lines, i)
+          appendToLastLi(items, nested.html)
+          i = nested.nextIndex
+          continue
+        }
+        break
+      }
+
+      const lineIndent = getLineIndent(rawNext)
+      const belongsToItem =
+        lineIndent > baseIndent ||
+        (baseIndent > 0 && lineIndent === baseIndent && hasFollowingSiblingItem(lines, i, baseIndent, first.ordered))
+      if (!belongsToItem) break
+
+      // Indented fenced code / diagram block
+      const fenceHit = tryConsumeFencedBlock(lines, i)
+      if (fenceHit) {
+        appendToLastLi(items, fenceHit.html)
+        i = fenceHit.nextIndex
+        continue
+      }
+
+      // Indented display math block ($$...$$ or \[...\])
+      const mathHit = tryConsumeMathBlock(lines, i)
+      if (mathHit) {
+        appendToLastLi(items, mathHit.html)
+        i = mathHit.nextIndex
+        continue
+      }
+
+      // Indented continuation paragraph
+      const contLines: string[] = []
+      while (
+        i < lines.length &&
+        lines[i].trim() !== '' &&
+        !parseListLine(lines[i]) &&
+        !/^(?:#{1,6}\s|\s*(?:`{3,}|~{3,})|\s*(?:\$\$|\\\[)|\s*(?:---|\*\*\*|___)\s*$)/.test(lines[i])
+      ) {
+        const curInd = getLineIndent(lines[i])
+        const ok =
+          curInd > baseIndent ||
+          (baseIndent > 0 && curInd === baseIndent && hasFollowingSiblingItem(lines, i, baseIndent, first.ordered))
+        if (!ok) break
+        contLines.push(renderInline(lines[i].trim()))
+        i += 1
+      }
+      if (contLines.length > 0) {
+        appendToLastLi(items, `<div class="md-li-cont">${contLines.join('<br />')}</div>`)
       } else {
         break
       }
     }
   }
 
-  return { html: `<${tag}>${items.join('')}</${tag}>`, nextIndex: i }
+  return { html: `${openTag}${items.join('')}${closeTag}`, nextIndex: i }
 }
 
 export function renderMarkdown(md: string): string {
@@ -222,33 +565,19 @@ export function renderMarkdown(md: string): string {
   while (i < lines.length) {
     const line = lines[i]
 
-    // Fenced code block (supports leading indent inside lists, ``` / ~~~, 3+ fence chars, c++/c#/info strings)
-    const fence = line.match(/^(\s*)(`{3,}|~{3,})([^\n]*)$/)
-    if (fence) {
-      const baseIndent = fence[1].replace(/\t/g, '  ').length
-      const fenceChar = fence[2][0]
-      const fenceLen = fence[2].length
-      const rawLang = (fence[3] || '').trim().split(/\s+/)[0] || ''
-      const lang = escapeHtml(rawLang)
-      const label = lang || 'text'
-      const closeRe = new RegExp(`^\\s*${fenceChar === '`' ? '`' : '~'}{${fenceLen},}\\s*$`)
-      const buf: string[] = []
-      i += 1
-      while (i < lines.length && !closeRe.test(lines[i])) {
-        let codeLine = lines[i]
-        if (baseIndent > 0) {
-          let strip = 0
-          while (strip < baseIndent && strip < codeLine.length && codeLine[strip] === ' ') strip += 1
-          codeLine = codeLine.slice(strip)
-        }
-        buf.push(codeLine)
-        i += 1
-      }
-      i += 1
-      const highlighted = highlightCodeBlock(buf.join('\n'), rawLang)
-      out.push(
-        `<div class="md-code-block"><div class="md-code-head"><span>${label}</span><button type="button" class="md-copy-btn" data-copy-code="1">Copy</button></div><pre><code class="lang-${lang}">${highlighted}</code></pre></div>`
-      )
+    // Fenced code / Mermaid / Math block
+    const fenceHit = tryConsumeFencedBlock(lines, i)
+    if (fenceHit) {
+      out.push(fenceHit.html)
+      i = fenceHit.nextIndex
+      continue
+    }
+
+    // Display Math block ($$...$$ or \[...\])
+    const mathHit = tryConsumeMathBlock(lines, i)
+    if (mathHit) {
+      out.push(mathHit.html)
+      i = mathHit.nextIndex
       continue
     }
 
@@ -335,7 +664,7 @@ export function renderMarkdown(md: string): string {
     while (
       i < lines.length &&
       lines[i].trim() !== '' &&
-      !/^(#{1,6}\s|\s*(?:`{3,}|~{3,})|\s*>\s?|\s*(?:---|\*\*\*|___)\s*$)/.test(lines[i]) &&
+      !/^(#{1,6}\s|\s*(?:`{3,}|~{3,})|\s*(?:\$\$|\\\[)|\s*>\s?|\s*(?:---|\*\*\*|___)\s*$)/.test(lines[i]) &&
       !parseListLine(lines[i])
     ) {
       pLines.push(renderInline(lines[i]))
@@ -346,7 +675,6 @@ export function renderMarkdown(md: string): string {
 
   return out.join('\n')
 }
-
 
 export function estimateMarkdownReading(md: string): { words: number; minutes: number } {
   const plain = md

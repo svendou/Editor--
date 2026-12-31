@@ -10,7 +10,7 @@ export function extractMarkdownHeadings(markdown: string): MdHeading[] {
   let inFence = false
   let idx = 0
   for (const line of lines) {
-    if (/^\s*```/.test(line)) {
+    if (/^\s*(?:`{3,}|~{3,})/.test(line)) {
       inFence = !inFence
       continue
     }
@@ -70,11 +70,61 @@ export function buildStandaloneHtml(title: string, bodyHtml: string): string {
   return `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>${safeTitle}</title>
 <style>
-body{max-width:860px;margin:40px auto;padding:0 24px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.75;color:#1e293b;background:#ffffff}
+body{max-width:880px;margin:40px auto;padding:0 24px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.75;color:#1e293b;background:#ffffff}
 h1,h2,h3,h4{color:#0f172a;margin-top:1.5em}
 code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}
-pre{background:#0f172a;color:#e2e8f0;padding:14px 16px;border-radius:10px;overflow:auto}
+.md-code-block{margin:1em 0;border-radius:10px;border:1px solid #e2e8f0;overflow:hidden;background:#0f172a}
+.md-code-head{display:flex;align-items:center;justify-content:space-between;padding:5px 12px;font-size:11px;color:#94a3b8;background:#1e293b;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-copy-btn,.md-mermaid-actions{display:none!important}
+pre{background:#0f172a;color:#e2e8f0;padding:14px 16px;margin:0;overflow:auto}
 pre code{background:none;padding:0;color:inherit}
+.md-code-block .hl-kw{color:#c084fc;font-weight:500}
+.md-code-block .hl-str{color:#86efac}
+.md-code-block .hl-num{color:#fbbf24}
+.md-code-block .hl-com{color:#64748b;font-style:italic}
+.md-code-block .hl-prop{color:#7dd3fc}
+.md-code-block .hl-fn{color:#60a5fa}
+.md-code-block .hl-sel{color:#f472b6}
+.md-code-block .hl-tag{color:#f87171}
+.md-mermaid-card{background:#f8fafc}
+.md-mermaid-card .md-code-head{background:#f1f5f9;color:#475569;border-bottom:1px solid #e2e8f0}
+.md-mermaid-stage{padding:20px 16px;display:flex;justify-content:center;overflow-x:auto;background:#ffffff}
+.md-mermaid-src{display:none!important}
+.mm-svg{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+.mm-subgraph rect{fill:rgba(241,245,249,0.75);stroke:#cbd5e1;stroke-width:1.2;stroke-dasharray:5 4}
+.mm-subgraph-title{fill:#475569;font-size:12px;font-weight:600}
+.mm-edge{stroke:#64748b;stroke-width:1.65}
+.mm-edge-thick{stroke-width:2.8}
+.mm-marker-fill{fill:#64748b}
+.mm-marker-hollow{fill:#ffffff;stroke:#64748b;stroke-width:1.5}
+.mm-marker-stroke{stroke:#64748b;stroke-width:1.8;fill:none}
+.mm-node rect,.mm-node polygon,.mm-node ellipse,.mm-node path{fill:#f8fafc;stroke:#94a3b8;stroke-width:1.4}
+.mm-node-decision polygon{fill:#eff6ff;stroke:#3b82f6}
+.mm-node-terminal rect,.mm-node-terminal ellipse{fill:#ecfeff;stroke:#0891b2}
+.mm-node-db path{fill:#f5f3ff;stroke:#7c3aed}
+.mm-node-start circle{fill:#334155}
+.mm-node-end .mm-end-outer{fill:none;stroke:#334155;stroke-width:1.8}
+.mm-node-end .mm-end-inner{fill:#334155}
+.mm-node-text{fill:#0f172a;font-size:13px;font-weight:500}
+.mm-node-detail{fill:#334155;font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.mm-class-sep,.mm-sub-line,.mm-cyl-lid{stroke:#94a3b8;stroke-width:1.2}
+.mm-edge-label rect{fill:#f1f5f9;stroke:#cbd5e1;stroke-width:1}
+.mm-edge-label text{fill:#334155;font-size:11.5px;font-weight:500}
+.mm-seq-lifeline{stroke:#94a3b8;stroke-width:1.2}
+.mm-seq-msg-text{fill:#1e293b;font-size:12px}
+.mm-seq-note rect{fill:#fef9c3;stroke:#eab308;stroke-width:1.1}
+.mm-seq-note text{fill:#713f12;font-size:12px}
+.mm-seq-block rect{fill:rgba(241,245,249,0.35);stroke:#94a3b8;stroke-width:1.2}
+.mm-seq-block-tag{fill:#e2e8f0;stroke:#94a3b8;stroke-width:1}
+.mm-seq-block-kind{fill:#0f172a;font-size:10.5px;font-weight:700}
+.mm-seq-block-label{fill:#475569;font-size:11.5px}
+.mm-seq-block-div{stroke:#94a3b8;stroke-width:1.1}
+.mm-pie-title{fill:#0f172a;font-size:14px;font-weight:600}
+.mm-pie-slice{stroke:#ffffff;stroke-width:1.8}
+.md-math-block{margin:1em 0;padding:12px 16px;overflow-x:auto;text-align:center;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px}
+.md-math-block math,.md-math-display math,.md-math-inline math{font-family:"STIX Two Math","Cambria Math","Latin Modern Math","Times New Roman",serif;font-size:1.08em}
+.md-math-display{display:block;margin:0.8em 0;overflow-x:auto;text-align:center}
+.md-li-cont{margin-top:0.45em}
 table{border-collapse:collapse;width:100%;margin:16px 0}
 th,td{border:1px solid #cbd5e1;padding:7px 12px;text-align:left}
 th{background:#f8fafc}

@@ -545,3 +545,76 @@ test('renderMarkdown: renders indented fenced code blocks inside lists and ~~~ f
   assert.match(html, /hl-kw">int</)
   assert.match(html, /class="lang-c\+\+"/)
 })
+
+test('renderMermaid & renderMarkdown: renders Mermaid flowchart SVG, toggle controls & fixes --> comment bug', () => {
+  const mmd = [
+    '```mermaid',
+    'flowchart TD',
+    '    A["播放器发起媒体流请求"] --> B{"探测请求判定 (HEAD 或 <1KiB Range)"}',
+    '    B -->|"是 (probeOnly)"| C["仅查询现有会话锁，不建会话、不耗重试"]',
+    '    B -->|"否"| D["解析身份与上下文 (Node / Device / Item / Band / Network / Source)"]',
+    '    D --> E["加载分组状态 policyState 与 30 天时段统计"]',
+    '    E --> F["执行纯函数决策树 chooseRoute(decisionFacts)"]',
+    '    F -->|"返回 direct"| G["302 重定向至外部媒体源"]',
+    '    F -->|"返回 vps"| H["VPS 代理拉流 + 10s 启动带宽预留 + 吞吐计量"]',
+    '    G --> I["监听 Sessions/Playing 进度与停止上报"]',
+    '    H --> I',
+    '```',
+  ].join('\n')
+  const html = renderMarkdown.renderMarkdown(mmd)
+  assert.match(html, /class="md-code-block md-mermaid-card"/)
+  assert.match(html, /<svg class="mm-svg"/)
+  assert.match(html, /mm-node-decision/)
+  assert.match(html, /chooseRoute\(decisionFacts\)/)
+  assert.match(html, /是 \(probeOnly\)/)
+  assert.match(html, /data-mm-toggle="1"/)
+  // Ensure Mermaid source code highlighting does NOT turn --> lines into .hl-com comments
+  assert.doesNotMatch(html, /hl-com">--&gt;/)
+
+  // Ensure JS decrement i-- does not turn rest of line into SQL comment, while SQL -- still does
+  const jsHtml = renderMarkdown.renderMarkdown('```ts\nfor (let i = 9; i >= 0; i--) { run(i) }\n```')
+  assert.doesNotMatch(jsHtml, /hl-com">--/)
+  const sqlHtml = renderMarkdown.renderMarkdown('```sql\nSELECT 1; -- query comment\n```')
+  assert.match(sqlHtml, /hl-com">-- query comment</)
+})
+
+test('renderMermaid: supports sequenceDiagram, stateDiagram, mindmap & pie', () => {
+  const seq = renderMarkdown.renderMarkdown('```mermaid\nsequenceDiagram\n  Client->>Server: Request\n  Server-->>Client: 200 OK\n```')
+  assert.match(seq, /mermaid · sequence/)
+  assert.match(seq, /mm-seq-lifeline/)
+
+  const st = renderMarkdown.renderMarkdown('```mermaid\nstateDiagram-v2\n  [*] --> Idle\n  Idle --> Active : start\n  Active --> [*]\n```')
+  assert.match(st, /mermaid · state/)
+  assert.match(st, /mm-node-start/)
+
+  const pie = renderMarkdown.renderMarkdown('```mermaid\npie title Traffic\n  "Direct" : 75\n  "Relay" : 25\n```')
+  assert.match(pie, /mermaid · pie/)
+  assert.match(pie, /mm-pie-slice/)
+})
+
+test('renderMath & renderMarkdown: renders LaTeX display/inline MathML and preserves ordered list numbering across indented blocks', () => {
+  const doc = [
+    '- **具体表现**:',
+    '  1. 设计文档开篇确立的核心原则',
+    '  2. 初始达标线 `initialThreshold = 85` 对跨网直连源天然偏严。按现行评分权重公式:',
+    '  $$\\text{Score} = \\mathrm{round}\\left(\\frac{0.10 \\cdot A + 0.35 \\cdot R + 0.25 \\cdot S_{\\text{stall}} + 0.20 \\cdot S_{\\text{startup}} + 0.10 \\cdot S_{\\text{seek}}}{W}\\right)$$',
+    '  若某跨国直连源起播耗时 `6s`，最终得分为 **84 分**。',
+    '  3. 为弥补 `85` 分过高的问题，串行叠加了三套补丁：',
+    '     - `st.threshold()`',
+    '     - `st.watchThreshold()`',
+  ].join('\n')
+  const html = renderMarkdown.renderMarkdown(doc)
+  assert.match(html, /class="md-math-block"/)
+  assert.match(html, /<math xmlns="http:\/\/www\.w3\.org\/1998\/Math\/MathML" display="block">/)
+  assert.match(html, /<mfrac>/)
+  assert.match(html, /<mtext>Score<\/mtext>/)
+  assert.match(html, /<mtext>stall<\/mtext>/)
+  // All 3 numbered items must remain inside ONE single <ol> instead of splitting and resetting item 3 to 1
+  const olCount = (html.match(/<ol\b/g) || []).length
+  assert.equal(olCount, 1)
+
+  // Inline math vs currency prices
+  const inline = renderMarkdown.renderMarkdown('其中 $W > 0$ 为权重，价格 $100 与 $200 不应误判为公式。')
+  assert.match(inline, /class="md-math-inline"/)
+  assert.match(inline, /价格 \$100 与 \$200/)
+})
