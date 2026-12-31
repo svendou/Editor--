@@ -96,14 +96,13 @@ export function buildStandaloneHtml(title: string, bodyHtml: string): string {
   return `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>${safeTitle}</title>
 <style>
-body{max-width:880px;margin:40px auto;padding:0 24px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.75;color:#1e293b;background:#ffffff}
+body{max-width:880px;margin:40px auto;padding:0 24px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.85;color:#24292f;background:#ffffff}
 h1,h2,h3,h4{color:#0f172a;margin-top:1.5em}
-code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}
+code{background:#f1f5f9;color:#2563eb;border:1px solid rgba(15,23,42,0.06);padding:1.5px 6px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em}
 kbd,.md-kbd{display:inline-block;padding:1px 6px;font-size:.82em;line-height:1.4;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#0f172a;background:#f8fafc;border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:5px}
-.md-details{margin:1em 0;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;overflow:hidden}
-.md-summary{padding:9px 14px;font-weight:600;color:#0f172a;cursor:pointer;user-select:none}
-.md-details[open]>.md-summary{border-bottom:1px solid #e2e8f0;background:#f1f5f9}
-.md-details-body{padding:12px 16px;background:#ffffff}
+.md-details{margin:0.85em 0}
+.md-summary{padding:4px 6px;font-weight:500;color:#1e293b;cursor:pointer;user-select:none}
+.md-details-body{margin:6px 0 8px 6px;padding:4px 0 4px 16px;border-left:2px solid #e2e8f0}
 .md-details-body>:first-child{margin-top:0}
 .md-details-body>:last-child{margin-bottom:0}
 .md-code-block{margin:1em 0;border-radius:10px;border:1px solid #e2e8f0;overflow:hidden;background:#0f172a}
