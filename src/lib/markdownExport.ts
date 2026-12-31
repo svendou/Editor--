@@ -7,17 +7,43 @@ export interface MdHeading {
 export function extractMarkdownHeadings(markdown: string): MdHeading[] {
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n')
   const headings: MdHeading[] = []
-  let inFence = false
+  let activeFence: { ch: string; len: number } | null = null
+  let inComment = false
   let idx = 0
+
   for (const line of lines) {
-    if (/^\s*(?:`{3,}|~{3,})/.test(line)) {
-      inFence = !inFence
+    if (!activeFence) {
+      const fm = /^\s*(`{3,}|~{3,})/.exec(line)
+      if (fm) {
+        activeFence = { ch: fm[1][0], len: fm[1].length }
+        continue
+      }
+    } else {
+      const closeRe = new RegExp(`^\\s*${activeFence.ch === '`' ? '`' : '~'}{${activeFence.len},}\\s*$`)
+      if (closeRe.test(line)) {
+        activeFence = null
+      }
       continue
     }
-    if (inFence) continue
+
+    const trimLn = line.trim()
+    if (!inComment && trimLn.startsWith('<!--')) {
+      if (!trimLn.endsWith('-->')) inComment = true
+      continue
+    }
+    if (inComment) {
+      if (trimLn.indexOf('-->') !== -1) inComment = false
+      continue
+    }
+
     const m = /^(#{1,4})\s+(.+?)\s*#*$/.exec(line)
     if (m) {
-      const text = m[2].replace(/[*_`~[\]]/g, '').trim()
+      const text = m[2]
+        .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/<[^>]+>/g, '')
+        .replace(/[*_`~]/g, '')
+        .trim()
       if (text) {
         headings.push({ level: m[1].length, text, index: idx++ })
       }
@@ -73,6 +99,13 @@ export function buildStandaloneHtml(title: string, bodyHtml: string): string {
 body{max-width:880px;margin:40px auto;padding:0 24px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.75;color:#1e293b;background:#ffffff}
 h1,h2,h3,h4{color:#0f172a;margin-top:1.5em}
 code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}
+kbd,.md-kbd{display:inline-block;padding:1px 6px;font-size:.82em;line-height:1.4;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#0f172a;background:#f8fafc;border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:5px}
+.md-details{margin:1em 0;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;overflow:hidden}
+.md-summary{padding:9px 14px;font-weight:600;color:#0f172a;cursor:pointer;user-select:none}
+.md-details[open]>.md-summary{border-bottom:1px solid #e2e8f0;background:#f1f5f9}
+.md-details-body{padding:12px 16px;background:#ffffff}
+.md-details-body>:first-child{margin-top:0}
+.md-details-body>:last-child{margin-bottom:0}
 .md-code-block{margin:1em 0;border-radius:10px;border:1px solid #e2e8f0;overflow:hidden;background:#0f172a}
 .md-code-head{display:flex;align-items:center;justify-content:space-between;padding:5px 12px;font-size:11px;color:#94a3b8;background:#1e293b;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .md-copy-btn,.md-mermaid-actions{display:none!important}

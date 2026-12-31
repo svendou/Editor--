@@ -5351,3 +5351,264 @@ textarea.modal-input {
 .md-doc .md-math-inline.md-find-special-hit.active {
   outline: 2px solid var(--accent);
 }
+/* === v6.0.9 Left Outline TOC Sidebar, Collapsible <details>/<summary> & Safe GFM Inline Tags === */
+.md-preview {
+  display: flex;
+  flex-direction: row;
+  padding: 0;
+  overflow: hidden;
+}
+
+.md-preview-main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding: 22px 34px 64px;
+}
+
+.md-preview-bar {
+  max-width: 820px;
+  margin: 0 auto 16px;
+}
+
+.md-toc-sidebar {
+  width: 242px;
+  flex-shrink: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border-hairline);
+  background: rgba(15, 23, 42, 0.25);
+  user-select: none;
+}
+
+.md-preview:not(.md-preview-full) .md-toc-sidebar {
+  width: 204px;
+}
+
+.app:not(.dark) .md-toc-sidebar {
+  background: rgba(241, 245, 249, 0.76);
+}
+
+.md-toc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 10px 10px 14px;
+  border-bottom: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.md-toc-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+
+.md-toc-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.md-toc-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+
+.md-toc-list {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px 8px 24px;
+}
+
+.md-toc-sidebar .md-toc-item {
+  display: block;
+  width: 100%;
+  flex-shrink: 0;
+  text-align: left;
+  border: none;
+  border-left: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 6px 10px;
+  margin-bottom: 2px;
+  border-radius: 0 7px 7px 0;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.md-toc-sidebar .md-toc-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+
+.md-toc-sidebar .md-toc-item.depth-0 {
+  padding-left: 10px;
+  color: var(--text-main);
+  font-weight: 550;
+}
+
+.md-toc-sidebar .md-toc-item.depth-1 {
+  padding-left: 20px;
+}
+
+.md-toc-sidebar .md-toc-item.depth-2 {
+  padding-left: 32px;
+  font-size: 12px;
+}
+
+.md-toc-sidebar .md-toc-item.depth-3 {
+  padding-left: 42px;
+  font-size: 11.5px;
+  opacity: 0.88;
+}
+
+.md-toc-sidebar .md-toc-item.active {
+  background: rgba(56, 189, 248, 0.13);
+  color: var(--accent);
+  border-left-color: var(--accent);
+  font-weight: 550;
+}
+
+.app:not(.dark) .md-toc-sidebar .md-toc-item.active {
+  background: rgba(37, 99, 235, 0.1);
+}
+
+.md-preview-main::-webkit-scrollbar,
+.md-toc-list::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.md-preview-main::-webkit-scrollbar-track,
+.md-toc-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.md-preview-main::-webkit-scrollbar-thumb,
+.md-toc-list::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.md-preview-main::-webkit-scrollbar-thumb:hover,
+.md-toc-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.48);
+  border: 1px solid transparent;
+  background-clip: padding-box;
+}
+
+/* Collapsible <details> & <summary> cards */
+.md-doc details.md-details {
+  margin: 0.95em 0;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: rgba(15, 23, 42, 0.28);
+  overflow: hidden;
+}
+
+.app:not(.dark) .md-doc details.md-details {
+  background: rgba(15, 23, 42, 0.028);
+}
+
+.md-doc summary.md-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--text-main);
+  cursor: pointer;
+  user-select: none;
+  transition: background 120ms ease;
+}
+
+.md-doc summary.md-summary::-webkit-details-marker {
+  display: none;
+}
+
+.md-doc summary.md-summary::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-right: 1.8px solid var(--accent);
+  border-bottom: 1.8px solid var(--accent);
+  transform: rotate(-45deg);
+  transition: transform 150ms ease;
+  flex-shrink: 0;
+  margin-right: 2px;
+}
+
+.md-doc details.md-details[open] > summary.md-summary::before {
+  transform: rotate(45deg);
+}
+
+.md-doc summary.md-summary:hover {
+  background: var(--bg-hover);
+}
+
+.md-doc details.md-details[open] > summary.md-summary {
+  border-bottom: 1px solid var(--border-hairline);
+  background: rgba(148, 163, 184, 0.07);
+}
+
+.md-doc .md-details-body {
+  padding: 12px 16px;
+}
+
+.md-doc .md-details-body > :first-child {
+  margin-top: 0;
+}
+
+.md-doc .md-details-body > :last-child {
+  margin-bottom: 0;
+}
+
+.md-doc kbd,
+.md-doc .md-kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: 0.82em;
+  line-height: 1.4;
+  font-family: var(--mono-font);
+  color: var(--text-main);
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid var(--border-hairline);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+}
+
+@media print {
+  .md-toc-sidebar {
+    display: none !important;
+  }
+  .md-preview-main {
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+}

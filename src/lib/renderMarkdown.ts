@@ -155,12 +155,69 @@ function highlightCodeBlock(code: string, rawLang: string): string {
 }
 
 function renderInline(raw: string): string {
-  // 1. Extract inline code spans from raw text BEFORE math & HTML escaping
+  // 1. Extract inline code spans from raw text BEFORE HTML comments, tags, math & HTML escaping
   const codes: string[] = []
   let s = raw.replace(/`([^`]+)`/g, (_m, code: string) => {
     const idx = codes.push(`<code>${escapeHtml(code)}</code>`) - 1
     return `\u0000CODE${idx}\u0000`
   })
+
+  // Strip inline HTML comments <!-- ... -->
+  s = s.replace(/<!--[\s\S]*?-->/g, '')
+
+  // Extract safe inline HTML tags (<br>, <kbd>, <sup>, <sub>, <u>, <ins>, <mark>, <del>, <s>, <b>, <strong>, <i>, <em>, <code>, safe <img>)
+  const htmlSnips: string[] = []
+  s = s.replace(/<br\s*\/?>/gi, () => {
+    const idx = htmlSnips.push('<br />') - 1
+    return `\u0000HTML${idx}\u0000`
+  })
+  s = s.replace(/<code>([\s\S]*?)<\/code>/gi, (_m, inner: string) => {
+    const idx = codes.push(`<code>${escapeHtml(inner)}</code>`) - 1
+    return `\u0000CODE${idx}\u0000`
+  })
+  s = s.replace(/<img\b([^>]*?)\/?>/gi, (full, attrs: string) => {
+    const srcM = /\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')/i.exec(attrs)
+    if (!srcM) return full
+    const src = (srcM[1] || srcM[2] || '').trim()
+    if (!src || /^(?:javascript|vbscript|data:text\/html):/i.test(src)) return full
+    const altM = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs)
+    const alt = escapeHtml((altM?.[1] ?? altM?.[2] ?? '').trim())
+    const wM = /\bwidth\s*=\s*(?:"(\d+%?)"|'(\d+%?)'|(\d+))/i.exec(attrs)
+    const widthVal = wM?.[1] || wM?.[2] || wM?.[3] || ''
+    const wAttr = widthVal ? ` width="${escapeHtml(widthVal)}"` : ''
+    const tag = /^https?:\/\//i.test(src)
+      ? `<img src="${escapeHtml(src)}" alt="${alt}"${wAttr} loading="lazy" />`
+      : `<img data-local-src="${escapeHtml(src)}" alt="${alt}"${wAttr} class="md-local-img" />`
+    const idx = htmlSnips.push(tag) - 1
+    return `\u0000HTML${idx}\u0000`
+  })
+
+  const SAFE_INLINE_MAP: Record<string, string> = {
+    kbd: 'kbd',
+    sup: 'sup',
+    sub: 'sub',
+    u: 'u',
+    ins: 'u',
+    mark: 'mark',
+    del: 'del',
+    s: 'del',
+    b: 'strong',
+    strong: 'strong',
+    i: 'em',
+    em: 'em',
+  }
+  // Up to 2 passes so nested safe inline tags like <kbd><b>Ctrl</b>+C</kbd> work
+  for (let pass = 0; pass < 2; pass++) {
+    const prev = s
+    s = s.replace(/<(kbd|sup|sub|u|ins|mark|del|s|b|strong|i|em)>([^<]*?)<\/\1>/gi, (_m, rawTag: string, inner: string) => {
+      const outTag = SAFE_INLINE_MAP[rawTag.toLowerCase()] ?? 'span'
+      const cls = outTag === 'kbd' ? ' class="md-kbd"' : ''
+      const renderedInner = renderInline(inner)
+      const idx = htmlSnips.push(`<${outTag}${cls}>${renderedInner}</${outTag}>`) - 1
+      return `\u0000HTML${idx}\u0000`
+    })
+    if (s === prev) break
+  }
 
   // 2. Protect escaped \$ so it renders as literal '$' rather than opening math
   s = s.replace(/\\\$/g, '\u0000DOLLAR\u0000')
@@ -212,7 +269,8 @@ function renderInline(raw: string): string {
   s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>')
   s = s.replace(/==([^=]+)==/g, '<mark>$1</mark>')
 
-  // 6. Restore placeholders
+  // 6. Restore placeholders (HTML snippets may themselves contain MATH/CODE placeholders)
+  s = s.replace(/\u0000HTML(\d+)\u0000/g, (_m, i: string) => htmlSnips[Number(i)] ?? '')
   s = s.replace(/\u0000DOLLAR\u0000/g, '$')
   s = s.replace(/\u0000MATH(\d+)\u0000/g, (_m, i: string) => maths[Number(i)] ?? '')
   s = s.replace(/\u0000CODE(\d+)\u0000/g, (_m, i: string) => codes[Number(i)] ?? '')
@@ -292,6 +350,144 @@ function tryConsumeFencedBlock(lines: string[], startIndex: number): { html: str
   }
 }
 
+function tryConsumeHtmlCommentBlock(lines: string[], startIndex: number): { html: string; nextIndex: number } | null {
+  const trimmed = lines[startIndex].trim()
+  if (!trimmed.startsWith('<!--')) return null
+  if (trimmed.endsWith('-->')) {
+    return { html: '', nextIndex: startIndex + 1 }
+  }
+  let i = startIndex + 1
+  while (i < lines.length) {
+    if (lines[i].indexOf('-->') !== -1) {
+      return { html: '', nextIndex: i + 1 }
+    }
+    i += 1
+  }
+  return { html: '', nextIndex: lines.length }
+}
+
+function stripLeadingSpaces(line: string, count: number): string {
+  if (count <= 0) return line
+  const expanded = line.replace(/^\t+/, (t) => '  '.repeat(t.length))
+  let strip = 0
+  while (strip < count && strip < expanded.length && expanded[strip] === ' ') {
+    strip += 1
+  }
+  return expanded.slice(strip)
+}
+
+function buildDetailsHtml(rawInner: string, isOpen: boolean): string {
+  const trimmed = rawInner.trim()
+  let summaryHtml = 'Details'
+  let restMd = trimmed
+
+  const sumMatch = /^<summary(?:\s[^>]*)?>([\s\S]*?)<\/summary>[ \t]*\n?/i.exec(trimmed)
+  if (sumMatch) {
+    const cleanSum = sumMatch[1].trim().replace(/\s*\n\s*/g, ' ')
+    summaryHtml = cleanSum ? renderInline(cleanSum) : 'Details'
+    restMd = trimmed.slice(sumMatch[0].length)
+  }
+
+  const bodyHtml = restMd.trim() ? renderMarkdown(restMd) : ''
+  const openAttr = isOpen ? ' open' : ''
+  return (
+    `<details class="md-details"${openAttr}>` +
+    `<summary class="md-summary">${summaryHtml}</summary>` +
+    `<div class="md-details-body">${bodyHtml}</div>` +
+    `</details>`
+  )
+}
+
+function tryConsumeDetailsBlock(lines: string[], startIndex: number): { html: string; nextIndex: number } | null {
+  const rawFirst = lines[startIndex]
+  const baseIndent = getLineIndent(rawFirst)
+  const trimmed = rawFirst.trim()
+  const openMatch = /^<details(\s+open(?:=(?:"[^"]*"|'[^']*'|[^\s>]*))?)?(?:\s+[^>]*)?>/i.exec(trimmed)
+  if (!openMatch) return null
+
+  const isOpen = Boolean(openMatch[1])
+  const afterOpen = trimmed.slice(openMatch[0].length)
+
+  // Single-line <details><summary>...</summary>...</details>
+  if (/<\/details>\s*$/i.test(afterOpen) && !/<details\b/i.test(afterOpen)) {
+    const inner = afterOpen.replace(/<\/details>\s*$/i, '')
+    return {
+      html: buildDetailsHtml(inner, isOpen),
+      nextIndex: startIndex + 1,
+    }
+  }
+
+  const buf: string[] = []
+  if (afterOpen.trim()) buf.push(afterOpen)
+
+  let depth = 1
+  let activeFence: { ch: string; len: number } | null = null
+  let i = startIndex + 1
+
+  while (i < lines.length) {
+    const unindented = stripLeadingSpaces(lines[i], baseIndent)
+    const curTrim = unindented.trim()
+
+    // Track fenced code blocks so <details> / </details> inside code never interferes
+    if (!activeFence) {
+      const fm = /^\s*(`{3,}|~{3,})/.exec(unindented)
+      if (fm) {
+        activeFence = { ch: fm[1][0], len: fm[1].length }
+        buf.push(unindented)
+        i += 1
+        continue
+      }
+    } else {
+      const closeRe = new RegExp(`^\\s*${activeFence.ch === '`' ? '`' : '~'}{${activeFence.len},}\\s*$`)
+      if (closeRe.test(unindented)) {
+        activeFence = null
+      }
+      buf.push(unindented)
+      i += 1
+      continue
+    }
+
+    // Outside code fences: track nested <details> and closing </details>
+    if (/^<details(?:\s|>)/i.test(curTrim)) {
+      if (!/<\/details>\s*$/i.test(curTrim)) {
+        depth += 1
+      }
+      buf.push(unindented)
+      i += 1
+      continue
+    }
+
+    if (/^<\/details>\s*$/i.test(curTrim)) {
+      depth -= 1
+      if (depth === 0) {
+        i += 1
+        break
+      }
+      buf.push(unindented)
+      i += 1
+      continue
+    }
+
+    if (/<\/details>\s*$/i.test(curTrim)) {
+      depth -= 1
+      if (depth === 0) {
+        const beforeClose = unindented.replace(/<\/details>\s*$/i, '')
+        if (beforeClose.trim()) buf.push(beforeClose)
+        i += 1
+        break
+      }
+    }
+
+    buf.push(unindented)
+    i += 1
+  }
+
+  return {
+    html: buildDetailsHtml(buf.join('\n'), isOpen),
+    nextIndex: i,
+  }
+}
+
 function tryConsumeMathBlock(lines: string[], startIndex: number): { html: string; nextIndex: number } | null {
   const trimmed = lines[startIndex].trim()
 
@@ -306,7 +502,7 @@ function tryConsumeMathBlock(lines: string[], startIndex: number): { html: strin
     }
   }
 
-  // 2. Multi-line $$ ... $$ (either opening "$$" alone or "$$expr..." continuing onto subsequent lines)
+  // 2. Multi-line $$ ... $$
   if (trimmed.startsWith('$$')) {
     const firstRest = trimmed.slice(2)
     const buf: string[] = []
@@ -440,6 +636,7 @@ function hasFollowingSiblingItem(lines: string[], fromIndex: number, baseIndent:
 }
 
 function appendToLastLi(items: string[], extraHtml: string): void {
+  if (!extraHtml) return
   if (items.length === 0) {
     items.push(`<li>${extraHtml}</li>`)
     return
@@ -477,7 +674,7 @@ function renderListBlock(lines: string[], startIndex: number): { html: string; n
     }
     i += 1
 
-    // Absorb nested sublists, indented math/code blocks, and continuation paragraphs
+    // Absorb nested sublists, indented math/code/details blocks, and continuation paragraphs
     while (i < lines.length) {
       const rawNext = lines[i]
       if (!rawNext.trim()) {
@@ -514,6 +711,21 @@ function renderListBlock(lines: string[], startIndex: number): { html: string; n
         (baseIndent > 0 && lineIndent === baseIndent && hasFollowingSiblingItem(lines, i, baseIndent, first.ordered))
       if (!belongsToItem) break
 
+      // Indented HTML comment
+      const commentHit = tryConsumeHtmlCommentBlock(lines, i)
+      if (commentHit) {
+        i = commentHit.nextIndex
+        continue
+      }
+
+      // Indented <details>...</details> block
+      const detailsHit = tryConsumeDetailsBlock(lines, i)
+      if (detailsHit) {
+        appendToLastLi(items, detailsHit.html)
+        i = detailsHit.nextIndex
+        continue
+      }
+
       // Indented fenced code / diagram block
       const fenceHit = tryConsumeFencedBlock(lines, i)
       if (fenceHit) {
@@ -536,7 +748,7 @@ function renderListBlock(lines: string[], startIndex: number): { html: string; n
         i < lines.length &&
         lines[i].trim() !== '' &&
         !parseListLine(lines[i]) &&
-        !/^(?:#{1,6}\s|\s*(?:`{3,}|~{3,})|\s*(?:\$\$|\\\[)|\s*(?:---|\*\*\*|___)\s*$)/.test(lines[i])
+        !/^(?:#{1,6}\s|\s*(?:`{3,}|~{3,})|\s*(?:\$\$|\\\[)|\s*<details(?:\s|>)|\s*<!--|\s*(?:---|\*\*\*|___)\s*$)/i.test(lines[i])
       ) {
         const curInd = getLineIndent(lines[i])
         const ok =
@@ -573,6 +785,21 @@ export function renderMarkdown(md: string): string {
       continue
     }
 
+    // HTML comment block <!-- ... -->
+    const commentHit = tryConsumeHtmlCommentBlock(lines, i)
+    if (commentHit) {
+      i = commentHit.nextIndex
+      continue
+    }
+
+    // Collapsible <details><summary>...</summary>...</details> block
+    const detailsHit = tryConsumeDetailsBlock(lines, i)
+    if (detailsHit) {
+      out.push(detailsHit.html)
+      i = detailsHit.nextIndex
+      continue
+    }
+
     // Display Math block ($$...$$ or \[...\])
     const mathHit = tryConsumeMathBlock(lines, i)
     if (mathHit) {
@@ -586,8 +813,8 @@ export function renderMarkdown(md: string): string {
       continue
     }
 
-    // Horizontal rule
-    if (/^\s*(?:---|\*\*\*|___)\s*$/.test(line)) {
+    // Horizontal rule (Markdown --- / *** / ___ or HTML <hr>)
+    if (/^\s*(?:---|\*\*\*|___|<hr\s*\/?>)\s*$/i.test(line)) {
       out.push('<hr />')
       i += 1
       continue
@@ -597,7 +824,7 @@ export function renderMarkdown(md: string): string {
     const heading = line.match(/^(#{1,6})\s+(.*)$/)
     if (heading) {
       const level = heading[1].length
-      out.push(`<h${level}>${renderInline(heading[2])}</h${level}>`)
+      out.push(`<h${level}>${renderInline(heading[2].replace(/\s+#+\s*$/, ''))}</h${level}>`)
       i += 1
       continue
     }
@@ -664,13 +891,19 @@ export function renderMarkdown(md: string): string {
     while (
       i < lines.length &&
       lines[i].trim() !== '' &&
-      !/^(#{1,6}\s|\s*(?:`{3,}|~{3,})|\s*(?:\$\$|\\\[)|\s*>\s?|\s*(?:---|\*\*\*|___)\s*$)/.test(lines[i]) &&
+      !/^(#{1,6}\s|\s*(?:`{3,}|~{3,})|\s*(?:\$\$|\\\[)|\s*<details(?:\s|>)|\s*<!--|\s*>\s?|\s*(?:---|\*\*\*|___|<hr\s*\/?>)\s*$)/i.test(lines[i]) &&
       !parseListLine(lines[i])
     ) {
       pLines.push(renderInline(lines[i]))
       i += 1
     }
-    out.push(`<p>${pLines.join('<br />')}</p>`)
+    if (pLines.length > 0) {
+      out.push(`<p>${pLines.join('<br />')}</p>`)
+    } else {
+      // Defensive forward progress guarantee if a line starts with an unexpected pattern
+      out.push(`<p>${renderInline(lines[i])}</p>`)
+      i += 1
+    }
   }
 
   return out.join('\n')

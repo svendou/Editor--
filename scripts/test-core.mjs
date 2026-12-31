@@ -618,3 +618,58 @@ test('renderMath & renderMarkdown: renders LaTeX display/inline MathML and prese
   assert.match(inline, /class="md-math-inline"/)
   assert.match(inline, /价格 \$100 与 \$200/)
 })
+
+test('renderMarkdown: renders GFM <details>/<summary> collapsible blocks, <br>, <kbd>, <sup>/<sub> & strips HTML comments safely', () => {
+  const md = [
+    '<!-- top hidden comment -->',
+    '<details>',
+    '<summary>展开复现代码 · `review_audit_test.go`</summary>',
+    '',
+    '在独立开发副本中运行 `go test -run \'^TestAudit\' -count=1 -v`。',
+    '',
+    '```go',
+    'package main',
+    'func main() {}',
+    '```',
+    '</details>',
+    '',
+    '| 快捷键 | 说明 |',
+    '| --- | --- |',
+    '| <kbd>Ctrl+F</kbd> | 第一行<br>第二行 2<sup>10</sup> H<sub>2</sub>O |',
+    '',
+    '<script>alert(1)</script>',
+  ].join('\n')
+
+  const html = renderMarkdown.renderMarkdown(md)
+  assert.doesNotMatch(html, /top hidden comment/)
+  assert.match(html, /<details class="md-details">/)
+  assert.match(html, /<summary class="md-summary">展开复现代码 · <code>review_audit_test\.go<\/code><\/summary>/)
+  assert.match(html, /class="lang-go"/)
+  assert.match(html, /hl-kw">package</)
+  assert.match(html, /<kbd class="md-kbd">Ctrl\+F<\/kbd>/)
+  assert.match(html, /第一行<br \/>第二行/)
+  assert.match(html, /<sup>10<\/sup>/)
+  assert.match(html, /<sub>2<\/sub>/)
+  // Unsafe script tags must still be strictly escaped
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/)
+})
+
+test('markdownExport.extractMarkdownHeadings: handles nested 4-backtick fences, links, inline HTML & ignores comments', () => {
+  const md = [
+    '<!--',
+    '## Commented Out Heading',
+    '-->',
+    '# Title [v1](https://example.com)',
+    '````md',
+    '```go',
+    '# Not a heading',
+    '```',
+    '````',
+    '## 6. 测试记录与复现 <kbd>Go</kbd>',
+  ].join('\n')
+  const headings = markdownExport.extractMarkdownHeadings(md)
+  assert.deepEqual(headings, [
+    { level: 1, text: 'Title v1', index: 0 },
+    { level: 2, text: '6. 测试记录与复现 Go', index: 1 },
+  ])
+})
